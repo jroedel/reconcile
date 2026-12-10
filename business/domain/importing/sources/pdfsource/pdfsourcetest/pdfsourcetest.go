@@ -33,7 +33,8 @@ const (
 //     with no sign on any amount;
 //   - the checks paid, each row starting with the check's number, one with
 //     the date written on the check in its description, and one whose
-//     number the page left alone on the line above the rest of its row;
+//     number the page left alone on the line above the rest of its row,
+//     which starts with the mark the bank puts beside the number;
 //   - a description that starts with an earlier date than the row's;
 //   - the last deposit of a section broken at the foot of the page, its
 //     date on one line and the rest on the next;
@@ -87,8 +88,8 @@ func Consolidated() []byte {
 	p2 = append(p2, pdftexttest.Row(105, 40, "CHECK NO.", 130, "DESCRIPTION", 430, "PAID", 520, "AMOUNT")...)
 	p2 = append(p2, pdftexttest.Row(125, 40, "1001 ^", 430, "09/03", 520, "$40.00")...)
 	p2 = append(p2, pdftexttest.Row(140, 40, "1002 * ^", 130, "09/09", 430, "09/10", 520, "25.00")...)
-	p2 = append(p2, pdftexttest.Row(155, 40, "1003 ^")...)
-	p2 = append(p2, pdftexttest.Row(167, 430, "09/12", 520, "10.00")...)
+	p2 = append(p2, pdftexttest.Row(155, 40, "1003")...)
+	p2 = append(p2, pdftexttest.Row(167, 40, "^", 430, "09/12", 520, "10.00")...)
 	p2 = append(p2, pdftexttest.Row(185, 60, "Total Checks Paid", 520, "$75.00")...)
 	p2 = append(p2, pdftexttest.Row(215, 40, "ELECTRONIC WITHDRAWALS")...)
 	p2 = append(p2, cols(230)...)
