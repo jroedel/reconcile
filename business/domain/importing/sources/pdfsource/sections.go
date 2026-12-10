@@ -171,18 +171,37 @@ func (r *reader) balances(s string) {
 // for an image online).
 var checkNumber = regexp.MustCompile(`^\s*(\d{3,7})((?:\s*[*^])*)\s*`)
 
+// checkMarks is the same marks with no number before them: the rest of a
+// row whose number the page left alone on the line before, which the bank
+// prints with its marks at the start of the line they are on. The date
+// parser takes such a line for no row at all, because of the mark, and the
+// reader then took its figure for one the statement states, so the check
+// was lost and the account came out short by it.
+var checkMarks = regexp.MustCompile(`^\s*(?:[*^]\s*)+`)
+
 // checkRow reads a line of the checks paid, which starts with the check's
 // number rather than a date: the date it was paid is the last date on the
 // line, and a date in the description column is the date written on the
 // check. A number alone on its line is a row the page broke, and the line
 // after it is the rest of the row.
 func (r *reader) checkRow(l line) bool {
-	m := checkNumber.FindStringSubmatchIndex(l.text)
-	if m == nil {
+	var number, rest string
+
+	switch m := checkNumber.FindStringSubmatchIndex(l.text); {
+	case m != nil:
+		number, rest = l.text[m[2]:m[3]], l.text[m[1]:]
+	case r.check != "":
+		// Only after a number alone on a line, so a mark at the start
+		// of any other line is still no row.
+		m := checkMarks.FindStringIndex(l.text)
+		if m == nil {
+			return false
+		}
+
+		number, rest = r.check, l.text[m[1]:]
+	default:
 		return false
 	}
-
-	number, rest := l.text[m[2]:m[3]], l.text[m[1]:]
 
 	body, figs := figures(rest)
 	if len(figs) == 0 {
