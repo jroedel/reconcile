@@ -86,7 +86,7 @@ func TestSearchingAnOrganizationAndAProject(t *testing.T) {
 	wantBody(t, e.owner.get(e.org), "Latest transactions", `action="`+e.org+`/transactions"`, ">ELECTRIC CO<", "See more, and choose which")
 
 	coffee := e.owner.get(e.org + "/transactions?q=coffee").Body.String()
-	for _, want := range []string{"2 transactions fit", "<th>Account</th>", "<td>Parish checking</td>", "Every account", "Sorted by a rule"} {
+	for _, want := range []string{"2 transactions fit", "<th>Account</th>", `data-label="Account">Parish checking</td>`, "Every account", "Sorted by a rule"} {
 		if !strings.Contains(coffee, want) {
 			t.Errorf("the organization's coffee: no %q in\n%s", want, coffee)
 		}
