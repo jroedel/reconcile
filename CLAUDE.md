@@ -103,6 +103,7 @@ make test-unit     # the tests, with -race. No network.
 make lint          # go vet + gofmt check
 make test          # both, plus the shell tests and the JavaScript's
 make test-browser  # the share page's scripts, in headless Chrome. Needs Node 22+
+make shard-check   # CI's test shards cover every test once (scripts/go-test-shard)
 make vuln-check    # govulncheck. Needs the network.
 make go-check PKG= # the after-editing-Go loop, on one package
 make release       # the static linux/amd64 binary the server runs

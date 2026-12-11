@@ -1,0 +1,74 @@
+#!/usr/bin/env bash
+#
+# Install Debian packages on a CI runner, and say how long each part took.
+#
+#     CI_APT_CACHE=~/.cache/ci-apt scripts/ci-apt-install poppler-utils
+#
+# Taken from eumaeus. Written once because more than one job needs it, and
+# because of what it replaced: "Install poppler" took twelve seconds on most runs and three
+# minutes on some (178 s and 139 s in four runs on 2026-11-10), with its output
+# sent to /dev/null, so nothing said what was slow. Once this said, it was the
+# mirror: on PR #318 one shard spent 120 s downloading poppler's three .deb
+# files and 4 s installing them, while its siblings took 17 s and 39 s for the
+# same download.
+#
+# So the .deb files are kept between runs. CI_APT_CACHE names a directory the
+# workflow keeps in the Actions cache; its files are put where apt looks for
+# downloaded packages, and the install is tried first with --no-download,
+# from the package lists the runner image already has. When that works the
+# mirror is not contacted at all. When it does not -- no cache yet, a newer
+# version in the lists, no lists -- it falls back to update and install as
+# before, and whatever was downloaded is kept for next time.
+
+set -euo pipefail
+
+if [ "$#" -eq 0 ]; then
+	echo "usage: [CI_APT_CACHE=dir] ci-apt-install PACKAGE..." >&2
+	exit 2
+fi
+
+# man-db rebuilds its index after every install, which is often the slowest
+# part of an apt install on a hosted runner, and no job here reads a manual.
+echo 'man-db man-db/auto-update boolean false' | sudo debconf-set-selections
+sudo rm -f /var/lib/man-db/auto-update
+
+# Retries and a timeout per request, so one slow mirror connection is retried
+# rather than waited on. Downloaded packages are kept, so they can be cached.
+apt=(sudo DEBIAN_FRONTEND=noninteractive apt-get
+	-o Acquire::Retries=3 -o Acquire::http::Timeout=30 -o Dpkg::Use-Pty=0
+	-o APT::Keep-Downloaded-Packages=true)
+
+archives=/var/cache/apt/archives
+cache=${CI_APT_CACHE:-}
+# The workflow writes ~/... as the cache action does; a shell does not expand
+# a tilde inside a variable's value, so it is done here.
+cache=${cache/#\~/$HOME}
+
+if [ -n "$cache" ] && compgen -G "$cache/*.deb" >/dev/null; then
+	sudo cp "$cache"/*.deb "$archives"/
+	start=$SECONDS
+	if "${apt[@]}" install -y -qq --no-download "$@"; then
+		echo "apt-get install $* from the cache, no mirror: $((SECONDS - start)) s"
+		exit 0
+	fi
+	echo "the cached packages were not enough; asking the mirror"
+fi
+
+start=$SECONDS
+"${apt[@]}" update -qq
+echo "apt-get update: $((SECONDS - start)) s"
+
+start=$SECONDS
+"${apt[@]}" install -y -qq "$@"
+echo "apt-get install $*: $((SECONDS - start)) s"
+
+if [ -n "$cache" ]; then
+	mkdir -p "$cache"
+	# Only what is there now: a stale version replaced by this download is
+	# not carried forward.
+	rm -f "$cache"/*.deb
+	if compgen -G "$archives/*.deb" >/dev/null; then
+		cp "$archives"/*.deb "$cache"/
+	fi
+	echo "kept $(find "$cache" -name '*.deb' | wc -l) package file(s) for the next run"
+fi

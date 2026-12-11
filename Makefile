@@ -86,12 +86,16 @@ test-js: ## The JavaScript's unit tests, under Node's own test runner. No browse
 test-browser: ## The pages with scripts, in headless Chrome against a server built for it
 	@scripts/js-test browser
 
+.PHONY: shard-check
+shard-check: ## CI's test shards cover every package, and every test of the two that are split, exactly once
+	@GO=$(GO) python3 scripts/go-test-shard --check 3
+
 .PHONY: test-unit
 test-unit: ## Run unit tests, with the race detector
 	@GO=$(GO) scripts/go-test -race ./...
 
 .PHONY: test
-test: test-unit lint shell-test test-js test-browser ## Full check: unit tests + lint + shell tests + JavaScript, in Node and in Chrome
+test: test-unit shard-check lint shell-test test-js test-browser ## Full check: unit tests + lint + shell tests + JavaScript, in Node and in Chrome
 	@echo "vuln-check needs the network and is run separately by CI"
 
 .PHONY: cover
