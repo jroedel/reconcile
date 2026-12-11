@@ -38,7 +38,7 @@ func TestQuestionsOnTheSite(t *testing.T) {
 	coffeeID := strings.TrimPrefix(coffee, "/transactions/")
 
 	// The card is on the page, folded, with nothing asked yet.
-	wantBody(t, e.owner.get(coffee), `id="questions"`, "No questions about this yet.", "<summary>Ask a question about this</summary>",
+	wantBody(t, e.owner.get(coffee), `id="questions"`, "No questions about this yet.", `<summary class="button quiet">Ask a question about this</summary>`,
 		`name="kind" value="transaction"`, `name="id" value="`+coffeeID+`"`)
 
 	wantRedirect(t, e.owner.post(e.org+"/people", url.Values{"email": {"accountant@example.org"}, "role": {"accountant"}}), e.org+"?done=granted")
@@ -49,7 +49,8 @@ func TestQuestionsOnTheSite(t *testing.T) {
 	page := accountant.get(question + "?done=asked").Body.String()
 	for _, want := range []string{
 		"Question asked.", `<span class="badge warn">Open</span>`, "Back to COFFEE CART, 2026-07-03", `href="` + coffee + `"`,
-		"Whose coffee was this?\nIt is not on any receipt.", "accountant", `value="https://reconcile.example.invalid` + question + `"`, "Mark answered", "Send reply",
+		"Whose coffee was this?\nIt is not on any receipt.", "accountant", `value="https://reconcile.example.invalid` + question + `"`, "Mark answered", "Add to your question", "Mark it answered when you have what you need.",
+		"in their next weekly email", "send them the link at the foot of this page",
 	} {
 		if !strings.Contains(page, want) {
 			t.Errorf("the question, to its asker: no %q in\n%s", want, page)
@@ -65,6 +66,9 @@ func TestQuestionsOnTheSite(t *testing.T) {
 	}
 
 	wantRedirect(t, e.owner.post(question+"/reply", url.Values{"body": {"Mine, on the way to the retreat."}}), question+"?done=replied")
+
+	// What was said, on the thing's page, without opening the question.
+	wantBody(t, e.owner.get(coffee), "Answer: Mine, on the way to the retreat.")
 
 	answered := accountant.get(question + "?done=replied").Body.String()
 	for _, want := range []string{"Reply sent.", `<span class="badge ok">Answered</span>`, "Mine, on the way to the retreat.", "owner"} {

@@ -2,7 +2,7 @@
 {{define "content"}}{{$v := .Data}}{{$t := $v.Transaction}}
 {{with $v.Where.Path}}<p class="return no-print"><a href="{{.}}"><span aria-hidden="true">←</span> {{t "Back to {what}" "what" $v.What}}</a></p>{{end}}
 <h1>{{t "Question"}} {{if eq $v.State "open"}}<span class="badge warn">{{t "Open"}}</span>{{else}}<span class="badge ok">{{t "Answered"}}</span>{{end}}</h1>
-{{if eq $v.Done "asked"}}<p class="notice ok" role="status">{{t "Question asked."}}</p>
+{{if eq $v.Done "asked"}}<p class="notice ok" role="status">{{t "Question asked."}} {{t "The people who keep the books see it in their next weekly email. If it cannot wait, send them the link at the foot of this page."}}</p>
 {{else if eq $v.Done "replied"}}<p class="notice ok" role="status">{{t "Reply sent."}}</p>
 {{else if eq $v.Done "answered"}}<p class="notice ok" role="status">{{t "Marked answered."}}</p>{{end}}
 
@@ -25,17 +25,18 @@
 {{end}}</ol>
 
 {{if $v.CanReply}}<section class="card" id="reply">
-<h2>{{t "Reply"}}</h2>
+<h2>{{if $v.CanMark}}{{t "Add to your question"}}{{else}}{{t "Reply"}}{{end}}</h2>
 {{if eq $v.Problem "body"}}<p class="notice" role="alert">{{t "Write the reply, in at most 2,000 characters."}}</p>{{end}}
 <form method="post" action="/questions/{{$v.ID}}/reply">
 <div class="field">
-  <label for="reply-body">{{t "Your reply"}}</label>
+  <label for="reply-body">{{if $v.CanMark}}{{t "What else would you like to say?"}}{{else}}{{t "Your reply"}}{{end}}</label>
   <textarea id="reply-body" name="body" rows="4" maxlength="2000" required>{{$v.Draft}}</textarea>
   {{if eq $v.State "open"}}<p class="hint">{{t "A reply from anybody but the person who asked answers the question."}}</p>{{end}}
 </div>
-<button type="submit">{{t "Send reply"}}</button>
+<button type="submit">{{if $v.CanMark}}{{t "Add"}}{{else}}{{t "Send reply"}}{{end}}</button>
 </form>
 {{if $v.CanMark}}<form method="post" action="/questions/{{$v.ID}}/answered" class="inline">
+<p class="hint">{{t "Mark it answered when you have what you need."}}</p>
 <button type="submit" class="quiet">{{t "Mark answered"}}</button>
 </form>{{end}}
 </section>

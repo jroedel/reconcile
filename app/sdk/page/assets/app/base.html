@@ -78,10 +78,10 @@
 <h2>{{t "Questions"}}</h2>
 {{if or .Open .Answered}}<ul class="list">
 {{range .Open}}<li><span class="badge warn">{{t "Open"}}</span> <a href="/questions/{{.ID}}">{{.Opening}}</a> <span class="hint">{{.AskedAt.Format "2006-01-02"}}</span></li>
-{{end}}{{range .Answered}}<li><span class="badge ok">{{t "Answered"}}</span> <a href="/questions/{{.ID}}">{{.Opening}}</a> <span class="hint">{{.AskedAt.Format "2006-01-02"}}</span></li>
+{{end}}{{range .Answered}}<li><span class="badge ok">{{t "Answered"}}</span> <a href="/questions/{{.ID}}">{{.Opening}}</a> <span class="hint">{{.AskedAt.Format "2006-01-02"}}</span>{{with .Answer}}<br><span class="hint">{{t "Answer: {answer}" "answer" .}}</span>{{end}}</li>
 {{end}}</ul>
 {{else}}<p class="hint">{{t "No questions about this yet."}}</p>{{end}}
-{{if .CanAsk}}<details><summary>{{t "Ask a question about this"}}</summary>
+{{if .CanAsk}}<details class="ask"><summary class="button quiet">{{t "Ask a question about this"}}</summary>
 <form method="post" action="/questions">
 <input type="hidden" name="kind" value="{{.About.Kind}}">
 <input type="hidden" name="id" value="{{.About.ID}}">
