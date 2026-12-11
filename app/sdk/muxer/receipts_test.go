@@ -123,7 +123,7 @@ func TestThreeReceiptsIntoTheProjectAndOneMatched(t *testing.T) {
 	wantRedirect(t, e.owner.post(added[0]+"/attach", url.Values{"transaction": {id}, "back": {"/receipts"}}), "/receipts?done=attached")
 	wantBody(t, e.owner.get("/"), "2 receipts waiting for a match")
 	wantBody(t, e.owner.get(grocery), "Corner Grocery", "Take it off")
-	wantBody(t, e.owner.get(e.account+"/transactions"), "1 receipts")
+	wantBody(t, e.owner.get(e.account+"/transactions"), "1 receipt")
 	wantBody(t, e.owner.get(added[0]), "Attached to", "CORNER GROCERY", "Added by")
 
 	// The photo is shown in the page; it is served as what it is.
@@ -191,7 +191,7 @@ func TestAReceiptStraightOntoATransaction(t *testing.T) {
 		t.Fatalf("upload: %d to %q", rec.Code, loc)
 	}
 
-	wantBody(t, e.owner.get(loc), "1 receipts added to this transaction", "coffee.jpg", "Take it off")
+	wantBody(t, e.owner.get(loc), "1 receipt added to this transaction", "coffee.jpg", "Take it off")
 }
 
 // A receipt is as private as its inbox and the transactions it is on.

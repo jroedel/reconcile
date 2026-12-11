@@ -13,8 +13,16 @@
 {{if $v.Asking}}<a href="?context=questions"{{if eq $v.List "questions"}} aria-current="page"{{end}}>{{t "Questions ({n} open)" "n" $v.OpenQuestions}}</a>{{end}}
 </nav>
 {{if eq $v.List "questions"}}{{template "asked" $v}}{{else}}
-{{if eq $v.List "needed"}}<p class="hint">{{t "The bank's description is all the accountant has of these. A description of its own, a receipt, whom it was paid to, a project or an explanation moves each to the next list."}}</p>
+{{if eq $v.List "needed"}}<p class="hint">{{t "The bank's description is all you have of these so far. The people who keep the books add context. When they do, a transaction moves to the next list."}}</p>
 {{else}}<p class="hint">{{t "Each has something the bank did not give: what it was for, its receipt, or whom it was paid to."}}</p>{{end}}
+<details class="words"><summary>{{t "What these words mean"}}</summary>
+<dl>
+<dt>{{t "Transfer"}}</dt><dd>{{t "Money moved between the organization's own accounts. It is neither income nor an expense."}}</dd>
+<dt>{{t "Pass-through"}}</dt><dd>{{t "Money held for somebody else, such as a collection passed on. It is neither income nor an expense."}}</dd>
+<dt>{{t "Not sorted yet"}}</dt><dd>{{t "Nobody has chosen a category for it yet."}}</dd>
+</dl>
+<p><a href="/about#kinds">{{t "What this site is for"}}</a></p>
+</details>
 
 <ul class="months">
 {{range $v.Months}}<li><a href="?{{range $v.Search.Carry}}{{.Key}}={{.Value}}&amp;{{end}}month={{.}}"{{if eq . $v.Search.Month}} aria-current="page"{{end}}>{{.}}</a></li>

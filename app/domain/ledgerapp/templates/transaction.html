@@ -151,6 +151,7 @@
 {{if not $e.Categories}}<p class="hint">{{t "There are no categories to choose from yet. A bookkeeper adds them to the list."}}</p>{{end}}
 {{else}}
 <section class="card">
+<h2>{{t "How it is sorted"}}</h2>
 <ul class="list">
 {{range $part := $t.Splits}}<li><span class="money">{{money .Amount $cur}}</span> ·
 {{with $e.CategoryName .CategoryID}}{{.}}{{else}}<span class="badge">{{t "not sorted yet"}}</span>{{end}}
