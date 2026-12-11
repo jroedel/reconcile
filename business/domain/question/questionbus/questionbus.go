@@ -31,6 +31,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"slices"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -113,6 +114,11 @@ type Question struct {
 	Via string
 
 	Replies []Reply
+
+	// Answer is the opening of the reply that answered it, for a list that
+	// shows what was said without a click: set by Summary for an answered
+	// question, and empty when it was marked answered with no reply.
+	Answer string
 }
 
 // openingLen is how much of a question its one line in a list shows.
@@ -465,12 +471,33 @@ func (b *Business) Summary(ctx context.Context, actor types.ID, about About) (Su
 	for _, q := range qs {
 		if q.State == Open {
 			s.Open = append(s.Open, q)
-		} else {
-			s.Answered = append(s.Answered, q)
+
+			continue
 		}
+
+		// One thing has a handful of questions, so reading each one's
+		// replies is a handful of reads, and saves the accountant opening
+		// every answered question to learn what the answer was.
+		if full, err := b.store.ByID(ctx, q.ID); err == nil {
+			q.Answer = answerOf(full)
+		}
+
+		s.Answered = append(s.Answered, q)
 	}
 
 	return s, nil
+}
+
+// answerOf is the opening of the last reply by somebody other than the
+// asker, which is what answered the question, or "" when there is none.
+func answerOf(q Question) string {
+	for _, r := range slices.Backward(q.Replies) {
+		if r.AuthorID != q.AskedBy {
+			return Question{Body: r.Body}.Opening()
+		}
+	}
+
+	return ""
 }
 
 // Listed is a question in an organization's list, with what it is about.
