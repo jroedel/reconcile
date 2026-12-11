@@ -1,0 +1,6 @@
+{{define "title"}}{{t "What this site is for"}}{{end}}
+{{define "content"}}
+<h1>{{t "What this site is for"}}</h1>
+{{template "purpose"}}
+<p>{{if .SignedIn}}<a href="/">{{t "Your organizations"}}</a>{{else}}<a href="/sign-in">{{t "Sign in or make an account"}}</a>{{end}}</p>
+{{end}}

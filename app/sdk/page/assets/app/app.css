@@ -532,3 +532,8 @@ table.ledger { width: 100%; border-collapse: collapse; font-size: 0.95rem; }
 	.money.in, .money.out { color: inherit; }
 	.printed { display: block; }
 }
+
+/* What the site is for (partial "purpose"): two purposes, a list that
+   reads as two short paragraphs rather than bullets. */
+ul.purposes { list-style: none; padding: 0; margin: 0 0 var(--gap); }
+ul.purposes li { margin-bottom: 0.5rem; }

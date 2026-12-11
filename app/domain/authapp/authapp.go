@@ -389,10 +389,16 @@ func (a app) redeemCode(w http.ResponseWriter, r *http.Request) {
 
 	view.Problem = "code-wrong"
 
-	// Somebody new lands on their account page, to give a name and keep
-	// some backup codes, before anything else.
+	// Somebody new lands on the front page, which says what this site is
+	// for and where their work is, and asks for a name and some backup codes
+	// in one line. They land there rather than on their account page
+	// because the person invited to look at somebody's books, an accountant
+	// most of all, came for the books, and a page of profile settings first
+	// told her nothing of them (the first look at what she sees, 2026-12).
+	// The first administrator, below, still lands on the account page: until
+	// mail works, backup codes are the only way back.
 	if created && view.Next == "" {
-		view.Next = "/account?welcome=1"
+		view.Next = "/?welcome=1"
 	}
 
 	a.finish(w, r, user, session, err, "code", view, view.Next)

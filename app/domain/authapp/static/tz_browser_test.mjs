@@ -56,7 +56,10 @@ test("signing in keeps the device's zone", { skip: skip() }, async () => {
   assert.ok(code, `no code in the log for ${email}:\n${server.log()}`);
 
   await page.evaluate(`(() => { document.getElementById("code").value = "${code}"; document.querySelector("form[action='/sign-in/code']").requestSubmit(); })()`);
-  await page.waitFor(`location.pathname === "/account"`);
+  // A new person lands on the front page, which says what the site is
+  // for; the zone is kept all the same, and is on the account page.
+  await page.waitFor(`location.pathname === "/" && location.search === "?welcome=1"`);
+  await page.goto(`${base}/account`);
   assert.equal(await page.evaluate(`document.getElementById("tz").value`), zone);
   assert.deepEqual(page.errors, []);
 });

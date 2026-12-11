@@ -883,6 +883,14 @@ type Overview struct {
 	Orgs     []OrgOverview
 	Accounts []Account
 	Projects []Project
+
+	// Keeps is whether any role the user holds, anywhere, lets them keep
+	// the books: attach receipts, sort, import or manage. Somebody who holds
+	// only reading and asking roles, such as an accountant invited to look,
+	// is shown the pages for that, and none of the bookkeeper's buttons.
+	// It is read from what each role allows and never from a role's name,
+	// so a role added later is placed by its permissions.
+	Keeps bool
 }
 
 // OrgOverview is one organization on the overview.
@@ -890,6 +898,21 @@ type OrgOverview struct {
 	Org      Org
 	Accounts []Account
 	Projects []Project
+
+	// Roles are those the user holds on the organization itself, so that
+	// its card can say what they are here: the same person may keep one
+	// organization's books and only read another's.
+	Roles []Role
+
+	// Keeps is whether any of them lets the user keep its books, and Asks
+	// whether any lets them write on a transaction or ask a question.
+	Keeps, Asks bool
+}
+
+// keeps reports whether the role carries a permission that changes the
+// books rather than reading or asking about them.
+func keeps(r Role) bool {
+	return r.Allows(Receipts) || r.Allows(Bookkeep) || r.Allows(Manage)
 }
 
 // Empty reports whether the user has nothing yet.
@@ -907,10 +930,19 @@ func (b *Business) Overview(ctx context.Context, actor types.ID) (Overview, erro
 
 	var orgIDs, accountIDs, projectIDs []types.ID
 
+	var out Overview
+
+	rolesIn := map[types.ID][]Role{}
+
 	for _, g := range grants {
+		if keeps(g.Role) {
+			out.Keeps = true
+		}
+
 		switch g.Scope.Kind {
 		case types.ScopeOrg:
 			orgIDs = append(orgIDs, g.Scope.ID)
+			rolesIn[g.Scope.ID] = append(rolesIn[g.Scope.ID], g.Role)
 		case types.ScopeAccount:
 			accountIDs = append(accountIDs, g.Scope.ID)
 		case types.ScopeProject:
@@ -933,8 +965,6 @@ func (b *Business) Overview(ctx context.Context, actor types.ID) (Overview, erro
 		return Overview{}, err
 	}
 
-	var out Overview
-
 	covered := map[types.ID]bool{}
 
 	for _, o := range orgs {
@@ -943,7 +973,7 @@ func (b *Business) Overview(ctx context.Context, actor types.ID) (Overview, erro
 		}
 
 		covered[o.ID] = true
-		ov := OrgOverview{Org: o}
+		ov := OrgOverview{Org: o, Roles: rolesIn[o.ID], Keeps: slices.ContainsFunc(rolesIn[o.ID], keeps), Asks: slices.ContainsFunc(rolesIn[o.ID], func(r Role) bool { return r.Allows(Note) })}
 
 		for _, a := range inOrg {
 			if a.OrgID == o.ID && !a.Archived() {

@@ -24,7 +24,8 @@
 <a href="/receipts">{{t "Receipts waiting for a match"}}</a>
 {{if .User.SiteAdmin}}<a href="/admin">{{t "Administration"}}</a>
 {{end}}</nav>
-{{end}}<nav class="langs" aria-label="{{t "Language"}}">
+{{end}}<nav aria-label="{{t "About this site"}}"><a href="/about">{{t "What this site is for"}}</a></nav>
+<nav class="langs" aria-label="{{t "Language"}}">
 {{range .Langs}}{{if .Current}}<span class="lang is-on" aria-current="true" lang="{{.Lang}}">{{.Name}}</span>{{else}}<a class="lang" href="{{.URL}}" hreflang="{{.Lang}}" lang="{{.Lang}}">{{.Name}}</a>{{end}}
 {{end}}</nav>
 {{if .SignedIn}}<form method="post" action="/sign-out" class="menu-out"><button type="submit">{{t "Sign out"}}</button></form>
@@ -39,6 +40,21 @@
 </footer>
 </body>
 </html>
+{{end}}
+
+{{/* purpose is what this site is for, said the same way on the first page
+   somebody sees after signing up, on /about, and on the front page for
+   somebody signed out. Two purposes, which are not a sequence, so a list
+   and no numbers. The heading is the caller's; this is the section's body. */}}
+{{define "purpose"}}
+<p>{{t "This site helps the people who keep an organization's money and its accountants understand it together."}}</p>
+<ul class="purposes">
+<li><strong>{{t "Talk in one place."}}</strong> {{t "Questions about a check or a transfer, and their answers, stay with the transaction instead of getting lost in email."}}</li>
+<li><strong>{{t "Plan between the accountant's reports."}}</strong> {{t "The team can see what has really come in and gone out, so budgets can be managed before the next report arrives."}}</li>
+</ul>
+<p id="kinds">{{t "To do this it keeps four kinds of money apart. Income and expenses are real: they change what the organization has."}}</p>
+<p>{{t "Transfers only move money between the organization's own accounts, and pass-through is money held for somebody else. Neither is income or an expense."}}</p>
+<p class="hint">{{t "This site does not replace accounting software, or the accountant's books."}}</p>
 {{end}}
 
 {{/* crumbs is a page's way up, from trail: nothing at all when every step

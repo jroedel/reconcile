@@ -1,19 +1,36 @@
 {{define "content"}}
-{{if .SignedIn}}{{$waiting := .Data.Waiting}}{{$checks := .Data.Checks}}{{with .Data.Overview}}
+{{if .SignedIn}}{{$waiting := .Data.Waiting}}{{$checks := .Data.Checks}}{{$welcome := .Data.Welcome}}{{with .Data.Overview}}{{$keeps := .Keeps}}
+{{if $welcome}}
+<h1>{{t "Welcome"}}</h1>
+<section class="card" aria-labelledby="purpose-h">
+<h2 id="purpose-h">{{t "What this site is for"}}</h2>
+{{template "purpose"}}
+</section>
+<p class="notice ok">{{t "Add your name, so the people you work with know who you are, and make a set of backup codes for the day the email does not come."}} <a href="/account">{{t "Go to your account"}}</a></p>
+{{else}}
 <h1>{{t "Your organizations"}}</h1>
-{{if $waiting}}<p class="notice"><a href="/receipts">{{t "{n} receipts waiting for a match" "n" $waiting}}</a></p>{{end}}
+{{if not .Empty}}<p class="hint">{{t "This site helps the people who keep an organization's money and its accountants understand it together."}} <a href="/about">{{t "What this site is for"}}</a></p>{{end}}
+{{end}}
+{{if $keeps}}{{if $waiting}}<p class="notice"><a href="/receipts">{{t "{n} receipts waiting for a match" "n" $waiting}}</a></p>{{end}}
 {{if $checks}}<p class="notice"><a href="/checks">{{t "{n} of your checks waiting to be filed under their accounts" "n" $checks}}</a></p>{{end}}
-{{if or .Orgs .Accounts}}<p><a href="/imports">{{t "Import several statements at once"}}</a> · <a href="/checks">{{t "Add checks from any account"}}</a></p>{{end}}
+{{if or .Orgs .Accounts}}<p><a href="/imports">{{t "Import several statements at once"}}</a> · <a href="/checks">{{t "Add checks from any account"}}</a></p>{{end}}{{end}}
 
 {{if .Empty}}
 <p>{{t "Nothing here yet. Make an organization for your parish or group, or an account on its own. If somebody has shared theirs with you, it appears here once they give your email address a role."}}</p>
 {{end}}
 
-{{range .Orgs}}
+{{range .Orgs}}{{$orgKeeps := .Keeps}}
 <section class="card">
 <h2><a href="/orgs/{{.Org.ID}}">{{.Org.Name}}</a></h2>
+{{if not .Keeps}}<p class="hint">{{if .Asks}}{{t "You can read everything here and ask questions. Only the people who keep the books can change it."}}{{else}}{{t "You can read everything here. Only the people who keep the books can change it."}}{{end}}</p>
+<h3>{{t "What would you like to do?"}}</h3>
+<ul class="list">
+<li><a href="/orgs/{{.Org.ID}}/accountant?context=needed">{{t "See what needs explaining"}}</a></li>
+<li><a href="/orgs/{{.Org.ID}}/accountant?context=questions">{{t "Read the questions"}}</a></li>
+<li><a href="/orgs/{{.Org.ID}}/accountant?context=added">{{t "See what is ready"}}</a></li>
+</ul>{{end}}
 {{if .Accounts}}<h3>{{t "Accounts"}}</h3><ul class="list">{{range .Accounts}}<li><a href="/accounts/{{.ID}}">{{.Name}}</a>{{if .Reference}} <span class="badge">{{t "for reference"}}</span>{{end}}{{if .Last4}} <span class="hint">···{{.Last4}}</span>{{end}}</li>{{end}}</ul>{{end}}
-{{if .Projects}}<h3>{{t "Projects"}}</h3><ul class="list">{{range .Projects}}<li><a href="/projects/{{.ID}}">{{.Name}}</a>{{with .Via}} <span class="badge">{{t "by {name}" "name" .}}</span>{{end}} <a class="button quiet small" href="/projects/{{.ID}}/receipts">{{t "Add receipts"}}</a></li>{{end}}</ul>{{end}}
+{{if .Projects}}<h3>{{t "Projects"}}</h3><ul class="list">{{range .Projects}}<li><a href="/projects/{{.ID}}">{{.Name}}</a>{{with .Via}} <span class="badge">{{t "by {name}" "name" .}}</span>{{end}}{{if $orgKeeps}} <a class="button quiet small" href="/projects/{{.ID}}/receipts">{{t "Add receipts"}}</a>{{end}}</li>{{end}}</ul>{{end}}
 {{if not (or .Accounts .Projects)}}<p class="hint">{{t "No accounts or projects yet."}}</p>{{end}}
 </section>
 {{end}}
@@ -29,21 +46,20 @@
 {{if .Projects}}
 <section class="card">
 <h2>{{t "Projects on their own"}}</h2>
-<ul class="list">{{range .Projects}}<li><a href="/projects/{{.ID}}">{{.Name}}</a>{{with .Via}} <span class="badge">{{t "by {name}" "name" .}}</span>{{end}} <a class="button quiet small" href="/projects/{{.ID}}/receipts">{{t "Add receipts"}}</a>
+<ul class="list">{{range .Projects}}<li><a href="/projects/{{.ID}}">{{.Name}}</a>{{with .Via}} <span class="badge">{{t "by {name}" "name" .}}</span>{{end}}{{if $keeps}} <a class="button quiet small" href="/projects/{{.ID}}/receipts">{{t "Add receipts"}}</a>{{end}}
 {{template "project-figures" (dict "P" . "F" (index $.Data.ProjectFigures .ID))}}</li>{{end}}</ul>
 </section>
 {{end}}
 
-<p class="actions">
+{{if or $keeps .Empty}}<p class="actions">
 <a class="button" href="/orgs/new">{{t "New organization"}}</a>
 <a class="button quiet" href="/accounts/new">{{t "New account on its own"}}</a>
 <a class="button quiet" href="/projects/new">{{t "New project on its own"}}</a>
 </p>
+{{else}}<p class="hint"><a href="/orgs/new">{{t "Keep the books of an organization of your own"}}</a></p>{{end}}
 {{end}}{{else}}
 <h1>{{t "Keep your organization's money straight between statements"}}</h1>
-<p>{{t "Upload your bank and card statements, check them against their own balances, and attach the receipts as you go."}}</p>
-<p>{{t "Follow a project, like a pilgrimage or a building fund, across every account it draws from, and see whether it is coming out even."}}</p>
-<p>{{t "At the end of the month, reconcile each account and hand your accountant everything in one download."}}</p>
+{{template "purpose"}}
 <p><a class="button" href="/sign-in">{{t "Sign in or make an account"}}</a></p>
 <p class="hint">{{t "There is no password: we email you a code each time you sign in."}}</p>
 {{end}}
