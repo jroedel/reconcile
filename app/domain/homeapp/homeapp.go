@@ -57,6 +57,10 @@ type view struct {
 	Overview tenancybus.Overview
 	Waiting  int
 
+	// Welcome is the first visit after signing up: the page says what the
+	// site is for before anything else.
+	Welcome bool
+
 	// Checks is how many of the person's own checks wait to be filed.
 	Checks int
 
@@ -65,11 +69,16 @@ type view struct {
 	ProjectFigures map[types.ID]ledgerbus.Figures
 }
 
-// Routes mounts the front page. {$} so that it is "/" and nothing else; every
-// other path that nothing claims is a 404, not the front page again.
+// Routes mounts the front page, and /about, what the site is for, which is
+// the same words for anybody, signed in or not, and reads nothing.
+//
+// {$} so that the front page is "/" and nothing else; every other path that
+// nothing claims is a 404, not the front page again.
 func Routes(mux *http.ServeMux, log *slog.Logger, render Renderer, overview Overviewer, receipts Waiter, figures Figurer) {
 	mux.HandleFunc("GET /{$}", func(w http.ResponseWriter, r *http.Request) {
 		var v view
+
+		v.Welcome = r.URL.Query().Get("welcome") != ""
 
 		if u, ok := mid.UserFrom(r.Context()); ok {
 			ov, err := overview.Overview(r.Context(), u.ID)
@@ -115,5 +124,9 @@ func Routes(mux *http.ServeMux, log *slog.Logger, render Renderer, overview Over
 		}
 
 		render.Render(w, r, http.StatusOK, "index", v)
+	})
+
+	mux.HandleFunc("GET /about", func(w http.ResponseWriter, r *http.Request) {
+		render.Render(w, r, http.StatusOK, "about", nil)
 	})
 }

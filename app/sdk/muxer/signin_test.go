@@ -123,7 +123,7 @@ func signUp(t *testing.T, h http.Handler, sent *mail.Recorder, email string) *br
 		t.Fatalf("the code went to %s", to)
 	}
 
-	wantRedirect(t, b.post("/sign-in/code", url.Values{"code": {code}}), "/account?welcome=1")
+	wantRedirect(t, b.post("/sign-in/code", url.Values{"code": {code}}), "/?welcome=1")
 
 	return b
 }
@@ -193,7 +193,7 @@ func TestAWrongCodeIsRefusedAndTheRightOneStillWorks(t *testing.T) {
 
 	wantBody(t, b.post("/sign-in/code", url.Values{"code": {"12"}}), "The code is six numbers")
 
-	wantRedirect(t, b.post("/sign-in/code", url.Values{"code": {code}}), "/account?welcome=1")
+	wantRedirect(t, b.post("/sign-in/code", url.Values{"code": {code}}), "/?welcome=1")
 }
 
 // The code typed into a browser that did not ask: the cookie is missing, and
