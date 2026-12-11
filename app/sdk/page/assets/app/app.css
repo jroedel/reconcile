@@ -439,6 +439,7 @@ table.ledger { width: 100%; border-collapse: collapse; font-size: 0.95rem; }
 	}
 	.ledger.stack td { border: 0; padding: 0.1rem 0; text-align: left; min-width: 0; overflow-wrap: anywhere; }
 	.ledger.stack .c-desc { grid-area: desc; font-weight: 600; }
+	.ledger.stack .c-desc .hint, .ledger.stack .c-desc .badge { font-weight: 400; }
 	.ledger.stack .c-date { grid-area: date; color: var(--muted); font-size: 0.85rem; }
 	.ledger.stack .c-amount { grid-area: amount; text-align: right; font-weight: 600; }
 	.ledger.stack .c-acct { grid-area: acct; }
