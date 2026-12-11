@@ -32,6 +32,12 @@
 {{if $e.Lock.Made}}<p class="notice">{{t "This transaction is in a reconciled period, {start} to {end}, so its parts cannot change. Receipts can still be attached." "start" $e.Lock.Start "end" $e.Lock.End}} <a href="/statements/{{$e.Lock.StatementID}}#reconcile">{{t "See the statement"}}</a></p>{{end}}
 {{if eq $v.Done "receipts"}}{{template "uploaded" $v.Uploaded}}{{end}}
 
+{{/* The image of the check, large, before anything else on the page: it is
+     what the accountant opened the page for. Receipts keep their own card
+     below, so a check is never filed under "Receipts". */}}
+{{$hasImage := false}}{{range $v.Receipts}}{{if .CheckImage}}{{$hasImage = true}}{{template "check-figure" (dict "R" . "Can" $v.CanReceipts "Transaction" $t.ID "Return" $v.Return)}}{{end}}{{end}}
+{{if and $t.CheckNumber (not $hasImage)}}<p class="hint">{{t "The image of this check has not been added yet."}}</p>{{end}}
+
 {{if or (lt $t.Amount 0) $t.Payee}}
 <section class="card" id="paid-to">
 <h2>{{t "Paid to"}}</h2>
@@ -54,11 +60,12 @@
 
 <section class="card">
 <h2>{{t "Receipts"}}</h2>
-{{if $v.Receipts}}
+{{$others := 0}}{{range $v.Receipts}}{{if not .CheckImage}}{{$others = inc $others}}{{end}}{{end}}
+{{if $others}}
 <ul class="receipts">
-{{range $v.Receipts}}<li>{{template "receipt-line" .}}
+{{range $v.Receipts}}{{if not .CheckImage}}<li>{{template "receipt-line" .}}
 {{if $v.CanReceipts}}<form method="post" action="/receipts/{{.ID}}/detach" class="inline"><input type="hidden" name="transaction" value="{{$t.ID}}"><input type="hidden" name="back" value="/transactions/{{$t.ID}}{{with $v.Return}}?{{.Query}}{{end}}"><button type="submit" class="link">{{t "Take it off"}}</button></form>{{end}}</li>
-{{end}}</ul>
+{{end}}{{end}}</ul>
 {{else}}<p class="hint">{{t "No receipt yet. Receipts are welcome, and never required."}}</p>{{end}}
 
 {{if $v.CanReceipts}}
