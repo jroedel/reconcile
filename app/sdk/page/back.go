@@ -39,6 +39,7 @@ var returnKinds = []struct {
 }{
 	{"report", regexp.MustCompile(`^/(orgs|accounts|projects)/` + idPattern + `/reports/[a-z-]+(/parts)?$`)},
 	{"report", regexp.MustCompile(`^/reports/` + idPattern + `(/parts)?$`)},
+	{"accountant", regexp.MustCompile(`^/orgs/` + idPattern + `/accountant$`)},
 	{"book", regexp.MustCompile(`^/projects/` + idPattern + `/book$`)},
 	{"transactions", regexp.MustCompile(`^/(orgs|accounts|projects)/` + idPattern + `/transactions$`)},
 	{"sort", regexp.MustCompile(`^/accounts/` + idPattern + `/sort$`)},

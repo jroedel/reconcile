@@ -580,3 +580,10 @@ ul.purposes li { margin-bottom: 0.5rem; }
 details.ask > summary.button { display: inline-block; list-style: none; cursor: pointer; }
 details.ask > summary.button::-webkit-details-marker { display: none; }
 details.ask[open] > summary.button { margin-bottom: var(--gap); }
+
+/* "What these words mean" under the accountant's lists: folded, so a
+   reader who knows them reads nothing more, and the terms an accountant is
+   asked about but a volunteer coined are said once where they are used. */
+details.words { margin-bottom: var(--gap); }
+details.words dt { font-weight: 600; margin-top: 0.5rem; }
+details.words dd { margin: 0; }
