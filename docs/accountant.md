@@ -593,6 +593,36 @@ which test to grow:
   the tabs and the transaction's line in `muxer/accountant_test.go`;
   "Open" and "Answered" in their badges in `muxer/questions_test.go`.
 
+### The first sign-in (December 2026)
+
+A first look at the pages, walked as a busy accountant who has never seen
+the site, found that she could not do her three jobs -- understand a
+charge, find a check's image and receipts, ask the treasurer -- without
+writing to the treasurer instead. What changed, and where it is kept:
+
+- **She lands on the home page**, not "Your account": a new person is sent
+  to `/?welcome=1`, where the purpose block says what the site is for. The
+  same words are at `/about` (the menu) and on the signed-out front page,
+  one `purpose` partial in `base.html`. Someone who holds only roles that
+  read and ask sees "What would you like to do?" with the three lists, and
+  none of the bookkeeper's buttons (`landing_test.go`).
+- **A check's image is the check**: large, above "Paid to", with a caption;
+  without one the page says the image has not been added
+  (`checkfigure_test.go`).
+- **Asking is a button**, the notice after it says the weekly email carries
+  it, and the asker's reply box reads "Add to your question"; a question's
+  answer shows its first words beside the transaction (`questions_test.go`).
+- **Lists stack on a phone**, each row a block with its amount on the first
+  line (`stackrows_test.go`).
+- **The lists say whose job each is**, a folded "What these words mean"
+  explains transfer, pass-through and not sorted yet, and a transaction
+  opened from them returns there (`accountantwords_test.go`).
+
+Left as they were, on purpose: the names of the two lists (above); the
+menu's "Receipts waiting for a match", which for a reader who holds no
+receipts says "None" and would cost a lookup on every page to hide; and the
+phone menu, which is a dropdown under the bar rather than a page of its own.
+
 ## Verification
 
 - **Each reason and each kind of context**, in both lists, in a
