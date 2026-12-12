@@ -52,6 +52,21 @@ func TestAChecksKeyReadsNoBooks(t *testing.T) {
 	}
 }
 
+// sendDocument posts a document that goes with a check.
+func (s translatingSite) sendDocument(key, account, number, name, body string) *httptest.ResponseRecorder {
+	r := httptest.NewRequest(http.MethodPost, "/api/v1/accounts/"+account+"/checks/"+number+"/documents?"+url.Values{"name": {name}}.Encode(), strings.NewReader(body))
+	r.Header.Set("Content-Type", "application/octet-stream")
+
+	if key != "" {
+		r.Header.Set("Authorization", "Bearer "+key)
+	}
+
+	rec := httptest.NewRecorder()
+	s.h.ServeHTTP(rec, r)
+
+	return rec
+}
+
 // sendCheck posts a printed check's image as the check-printing program
 // does: the image as the body, what was printed in the query.
 func (s translatingSite) sendCheck(key, account string, q url.Values, body string) *httptest.ResponseRecorder {
@@ -198,6 +213,40 @@ func TestPrintingChecksThroughTheAPI(t *testing.T) {
 		t.Errorf("all: %v", got)
 	}
 
+	// Documents sent with a check: kept tied, again is safe, and a void
+	// check, a number nobody has and a file of another kind keep nothing.
+	rec = s.sendDocument(key, acct, "1178", "invoice-4471.pdf", pdf+"% an invoice\n")
+	if doc := decoded(t, rec); rec.Code != http.StatusCreated || field(doc, "outcome") != "added" || len(list(t, doc, "documents")) != 1 || field(field(doc, "document"), "name") != "invoice-4471.pdf" {
+		t.Errorf("a document: %d %v", rec.Code, doc)
+	}
+
+	rec = s.sendDocument(key, acct, "1178", "invoice-again.pdf", pdf+"% an invoice\n")
+	if again := decoded(t, rec); rec.Code != http.StatusOK || field(again, "outcome") != "already_there" || len(list(t, again, "documents")) != 1 {
+		t.Errorf("a document again: %d %v", rec.Code, again)
+	}
+
+	if got := s.get(t, "/api/v1/accounts/"+acct+"/checks/1178", key); len(field(field(got, "check"), "documents").([]any)) != 1 {
+		t.Errorf("1178's documents: %v", got)
+	}
+
+	wantBody(t, e.owner.get(e.account+"/receipts"), "Documents sent with it: 1")
+
+	if rec := s.sendDocument(key, acct, "4444", "x.pdf", pdf+"% x\n"); rec.Code != http.StatusNotFound || field(decoded(t, rec), "code") != "no_check" {
+		t.Errorf("a document for no check: %d %s", rec.Code, rec.Body)
+	}
+
+	if rec := s.sendDocument(key, acct, "1178", "x.txt", "plain words, not a picture"); rec.Code != http.StatusUnsupportedMediaType {
+		t.Errorf("a document of another kind: %d %s", rec.Code, rec.Body)
+	}
+
+	if rec := s.sendDocument(key, acct, "1178", "", pdf); rec.Code != http.StatusBadRequest {
+		t.Errorf("a document with no name: %d %s", rec.Code, rec.Body)
+	}
+
+	if got := s.get(t, "/api/v1/checks/accounts", key); field(field(got, "documents"), "max") != float64(10) {
+		t.Errorf("the limits: %v", got)
+	}
+
 	// Voided: kept, not outstanding, and its number free to print again.
 	rec = s.api(http.MethodPost, "/api/v1/accounts/"+acct+"/checks/1178/void", key, "")
 	if voided := decoded(t, rec); rec.Code != http.StatusOK || field(field(voided, "check"), "state") != "void" {
@@ -275,6 +324,10 @@ func TestNobodyPrintsChecksWhereTheyWereNotGiven(t *testing.T) {
 
 	if rec := s.api(http.MethodPost, "/api/v1/accounts/"+acct+"/checks/1178/void", strangers, ""); rec.Code != http.StatusNotFound {
 		t.Errorf("a stranger's void: %d", rec.Code)
+	}
+
+	if rec := s.sendDocument(strangers, acct, "1178", "x.pdf", pdf); rec.Code != http.StatusNotFound {
+		t.Errorf("a stranger's document: %d", rec.Code)
 	}
 
 	if got := list(t, s.get(t, "/api/v1/checks/accounts", strangers), "accounts"); len(got) != 0 {

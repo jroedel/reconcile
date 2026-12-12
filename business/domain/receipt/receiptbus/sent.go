@@ -260,6 +260,100 @@ func (b *Business) SendCheck(ctx context.Context, now time.Time, actor, accountI
 	return Sent{Check: r}, nil
 }
 
+// Document is what sending a document with a check made.
+type Document struct {
+	// Check is the check as it is now, with its documents; Document the
+	// one sent, or the one the check had already when Again.
+	Check    Receipt
+	Document Receipt
+
+	// Again is a document with these bytes sent before: nothing was kept.
+	Again bool
+}
+
+// AddCheckDocument keeps a document -- the invoice or quote the check
+// pays -- sent with a check, found by account and number. It is an
+// ordinary receipt that waits tied to its check, out of the inbox and of
+// every suggestion, until the check is attached to a transaction; it is
+// then on that transaction too, and the tie is gone. A check that is
+// attached already puts it there at once. Void checks take none
+// (ErrVoided), a number no check has is ErrNoCheck, and a check takes
+// MaxCheckDocuments (ErrTooManyDocuments). The same bytes again are Again.
+func (b *Business) AddCheckDocument(ctx context.Context, now time.Time, actor, accountID types.ID, number string, fileID types.ID) (Document, error) {
+	if _, err := b.checksAccount(ctx, actor, accountID); err != nil {
+		return Document{}, err
+	}
+
+	n := importbus.CheckNumber(number)
+	if n == "" {
+		return Document{}, Invalid{Field: "number", Err: errors.New("a check number is digits")}
+	}
+
+	f, err := b.files.ByID(ctx, fileID)
+
+	switch {
+	case errors.Is(err, filebus.ErrNotFound), err == nil && f.UploadedBy != actor:
+		return Document{}, ErrNotFound
+	case err != nil:
+		return Document{}, err
+	}
+
+	numbered, err := b.store.Numbered(ctx, accountID, n)
+	if err != nil {
+		return Document{}, err
+	}
+
+	i := slices.IndexFunc(numbered, func(r Receipt) bool { return !r.Voided() })
+
+	switch {
+	case len(numbered) == 0:
+		return Document{}, ErrNoCheck
+	case i < 0:
+		return Document{}, ErrVoided
+	}
+
+	check := numbered[i]
+
+	for _, d := range check.Documents {
+		if slices.ContainsFunc(d.Files, func(g filebus.File) bool { return g.SHA256 == f.SHA256 }) {
+			return Document{Check: check, Document: d, Again: true}, nil
+		}
+	}
+
+	doc := Receipt{
+		ID: types.NewID(), Home: check.Home, UploadedBy: actor, CreatedAt: now,
+		Details: Details{Note: "Sent with check " + n},
+		Files:   []filebus.File{f},
+	}
+
+	ev := eventbus.New(now, actor, check.Home, CheckDocumentAdded, map[string]string{"number": n, "name": f.Name})
+
+	added, err := b.store.AddDocument(ctx, check.ID, doc, MaxCheckDocuments, ev)
+	if err != nil {
+		return Document{}, err
+	}
+
+	// Read again for the answer: the check may have been attached a
+	// moment ago, and the same bytes sent at once come back as Again.
+	if check, err = b.store.ByID(ctx, check.ID); err != nil {
+		return Document{}, err
+	}
+
+	// The document as stored: tied, or on the check's transactions.
+	i = slices.IndexFunc(check.Documents, func(d Receipt) bool {
+		if added {
+			return d.ID == doc.ID
+		}
+
+		return slices.ContainsFunc(d.Files, func(g filebus.File) bool { return g.SHA256 == f.SHA256 })
+	})
+	if i >= 0 {
+		doc = check.Documents[i]
+	}
+
+	return Document{Check: check, Document: doc, Again: !added}, nil
+}
+
 // sameCheck is whether a check's image says what a check sent says: the
 // same amount, payee (as written, but for case and spaces) and day.
 func sameCheck(r Receipt, amount money.Amount, payee string, on types.Date) bool {

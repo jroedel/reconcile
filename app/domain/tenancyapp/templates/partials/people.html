@@ -135,6 +135,7 @@
 {{- else if eq .Action "receipt.check_sent"}} {{t "sent check {number} for {amount} to {payee}, as printed" "number" .Detail.number "amount" .Detail.amount "payee" .Detail.payee}}
 {{- else if eq .Action "receipt.check_voided"}} {{t "voided check {number}" "number" .Detail.number}}
 {{- else if eq .Action "receipt.check_unvoided"}} {{t "took the void mark off check {number}" "number" .Detail.number}}
+{{- else if eq .Action "receipt.check_document_added"}} {{t "sent {name} with check {number}" "name" .Detail.name "number" .Detail.number}}
 {{- else if eq .Action "receipt.joined"}} {{t "added an image to check {number}, which was already waiting, as more of its pages" "number" .Detail.number}}
 {{- else if eq .Action "receipt.check_read"}} {{t "read the image of check {number}, for {amount}" "number" .Detail.number "amount" .Detail.amount}}
 {{- else if eq .Action "question.asked"}} {{t "asked a question about {what}" "what" .Detail.what}}

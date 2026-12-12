@@ -71,7 +71,15 @@ var (
 	// ErrVoided is numbering, reading or attaching the image of a check
 	// that was voided (sent.go).
 	ErrVoided = errors.New("the check was voided")
+
+	// ErrTooManyDocuments is a document sent with a check that already
+	// has MaxCheckDocuments (sent.go).
+	ErrTooManyDocuments = errors.New("the check has as many documents as it may")
 )
+
+// MaxCheckDocuments is the most documents -- an invoice, a quote -- that
+// travel with one check, counting those already on its transaction.
+const MaxCheckDocuments = 10
 
 // The actions written into an inbox's history. Attaching is not one: the
 // link itself says who attached it and when, on the transaction's page.
@@ -101,6 +109,9 @@ const (
 	// taken off by a person who made a mistake (sent.go).
 	CheckVoided   eventbus.Action = "receipt.check_voided"
 	CheckUnvoided eventbus.Action = "receipt.check_unvoided"
+
+	// CheckDocumentAdded is a document sent with a check (sent.go).
+	CheckDocumentAdded eventbus.Action = "receipt.check_document_added"
 )
 
 // Accept is the kinds of file a receipt may be.
@@ -147,6 +158,14 @@ type Receipt struct {
 	// VoidedAt is when the check was voided, zero while it is not
 	// (sent.go): kept and listed, never outstanding and never matched.
 	VoidedAt time.Time
+
+	// Documents are what was sent with a check image: ordinary receipts,
+	// in the order they came, loaded for a check image only. Tied is a
+	// document that is still tied to a check outstanding, so it waits for
+	// nothing of its own: it is shown with its check, and is on the
+	// check's transaction once the check is (docs/checks.md).
+	Documents []Receipt
+	Tied      bool
 }
 
 // Details is what a person may type about a receipt, all of it optional.
@@ -178,8 +197,9 @@ func (r Receipt) Removed() bool { return !r.RemovedAt.IsZero() }
 func (r Receipt) Voided() bool { return !r.VoidedAt.IsZero() }
 
 // Waiting reports whether it is in its inbox and on no transaction, and
-// not a check that was voided, which waits for nothing.
-func (r Receipt) Waiting() bool { return len(r.Links) == 0 && !r.Removed() && !r.Voided() }
+// not a check that was voided, which waits for nothing, nor a document
+// tied to a check that is outstanding.
+func (r Receipt) Waiting() bool { return len(r.Links) == 0 && !r.Removed() && !r.Voided() && !r.Tied }
 
 // AttachedTo reports whether it is on the transaction.
 func (r Receipt) AttachedTo(id types.ID) bool {
@@ -262,6 +282,11 @@ type Storer interface {
 	Numbered(ctx context.Context, account types.ID, number string) ([]Receipt, error)
 	CheckNumbers(ctx context.Context, account types.ID) ([]string, error)
 	SetVoided(ctx context.Context, id types.ID, at time.Time, ev eventbus.Event) error
+
+	// AddDocument stores a receipt as the next document of a check image,
+	// with the history, and says whether it did: not when the check has the
+	// same bytes already, and ErrTooManyDocuments past most.
+	AddDocument(ctx context.Context, checkID types.ID, doc Receipt, most int, ev eventbus.Event) (bool, error)
 
 	// The check inbox of a person (inbox.go): adding to it, reading it,
 	// asking whether it holds some bytes, removing one and bringing it
@@ -681,6 +706,9 @@ func (b *Business) Inbox(ctx context.Context, actor types.ID, home types.Scope) 
 
 	for _, r := range all {
 		switch {
+		case r.Tied && !r.Removed():
+			// Shown with its check, which holds it in Documents.
+			continue
 		case r.Removed():
 			in.Removed = append(in.Removed, r)
 		case r.Voided():
