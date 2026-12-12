@@ -23,6 +23,29 @@
 </ul>
 </section>
 
+<section class="card" id="administrators">
+<h2>{{t "Administrators"}}</h2>
+<p>{{t "An administrator can stop somebody signing in, and name translators and other administrators. It gives no view of anybody's money."}}</p>
+{{if eq .Problem "administrator-email"}}<p class="notice" role="alert">{{t "That does not look like an email address. Check for a typo."}}</p>
+{{else if eq .Problem "administrator-unknown"}}<p class="notice" role="alert">{{t "Nobody who can sign in has signed up with that address. Ask them to sign up first, then add them here."}}</p>
+{{else if eq .Problem "administrator-last"}}<p class="notice" role="alert">{{t "The site needs at least one administrator. Add another first."}}</p>{{end}}
+<ul class="people">
+{{range .Users}}{{if .SiteAdmin}}<li>
+  <div class="who-line"><strong>{{.Named}}</strong>{{if .Name}} <span class="hint">{{.Email}}</span>{{end}}</div>
+  <form method="post" action="/admin/administrators/{{.ID}}/remove" class="inline">
+    <button type="submit" class="quiet">{{t "Remove"}}</button>
+  </form>
+</li>
+{{end}}{{end}}</ul>
+<form method="post" action="/admin/administrators">
+  <div class="field">
+    <label for="administrator-email">{{t "Email address"}}</label>
+    <input id="administrator-email" name="email" type="email" required autocomplete="off" spellcheck="false" value="{{if or (eq .Problem "administrator-email") (eq .Problem "administrator-unknown")}}{{.Email}}{{end}}">
+  </div>
+  <button type="submit">{{t "Add an administrator"}}</button>
+</form>
+</section>
+
 <section class="card" id="translators">
 <h2>{{t "Translators"}}</h2>
 <p>{{t "A translator looks over the Spanish or Portuguese on every page, and may connect Claude to write it. You do both for every language already."}}</p>

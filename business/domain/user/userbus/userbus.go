@@ -240,6 +240,13 @@ type Storer interface {
 	ClaimBootstrap(ctx context.Context, at time.Time) (bool, error)
 	BootstrapSpent(ctx context.Context) (bool, error)
 
+	// SetSiteAdmin makes somebody an administrator, or, when admin is false,
+	// stops them being one unless they are the last enabled one: the check
+	// and the write are one UPDATE, so two administrators removing each
+	// other at the same moment cannot leave the site with none. It reports
+	// whether a row changed.
+	SetSiteAdmin(ctx context.Context, now time.Time, userID types.ID, admin bool) (bool, error)
+
 	CreateEmailChange(ctx context.Context, c EmailChange) error
 	EmailChangeByID(ctx context.Context, id types.ID) (EmailChange, error)
 	PendingEmailChange(ctx context.Context, userID types.ID, now time.Time) (EmailChange, error)
@@ -789,6 +796,43 @@ func (b *Business) SetEnabled(ctx context.Context, now time.Time, userID types.I
 	b.log.Warn("a user was enabled or disabled", "user_id", u.ID.String(), "enabled", enabled)
 
 	return u, nil
+}
+
+// ErrLastAdministrator is the refusal to stop the only enabled administrator
+// being one: the bootstrap secret is spent, so nobody could make another.
+var ErrLastAdministrator = errors.New("the site needs an administrator")
+
+// SetSiteAdmin makes somebody an administrator of the site, or stops them
+// being one. An administrator sees the users and the translators and may name
+// either; it grants no access to anybody's books (User.SiteAdmin).
+//
+// It is how a second administrator exists at all: the bootstrap secret makes
+// the first and is spent by doing so. Taking it away from the last enabled
+// administrator is refused with ErrLastAdministrator.
+func (b *Business) SetSiteAdmin(ctx context.Context, now time.Time, userID types.ID, admin bool) error {
+	u, err := b.store.UserByID(ctx, userID)
+	if err != nil {
+		return err
+	}
+
+	if u.SiteAdmin == admin {
+		return nil
+	}
+
+	changed, err := b.store.SetSiteAdmin(ctx, now, userID, admin)
+
+	switch {
+	case err != nil:
+		return fmt.Errorf("the administrator could not be saved: %w", err)
+	case !changed && !admin:
+		return ErrLastAdministrator
+	case !changed:
+		return ErrNotFound
+	}
+
+	b.log.Warn("a user was made, or stopped being, an administrator", "user_id", userID.String(), "administrator", admin)
+
+	return nil
 }
 
 // ErrInvalid is a value a person typed that the rules refuse. Its text, after

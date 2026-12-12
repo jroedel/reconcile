@@ -45,6 +45,7 @@ type Users interface {
 	All(ctx context.Context) ([]userbus.User, error)
 	SetEnabled(ctx context.Context, now time.Time, userID types.ID, enabled bool) (userbus.User, error)
 	UserIDByEmail(ctx context.Context, email types.Email) (types.ID, bool, error)
+	SetSiteAdmin(ctx context.Context, now time.Time, userID types.ID, admin bool) error
 }
 
 // Translators is the part of translationbus this app uses.
@@ -111,6 +112,8 @@ func Routes(mux *http.ServeMux, cfg Config, guard web.Middleware) {
 
 	mux.Handle("GET /admin", admin(a.page))
 	mux.Handle("POST /admin/users/{id}/enabled", admin(a.setEnabled))
+	mux.Handle("POST /admin/administrators", admin(a.addAdministrator))
+	mux.Handle("POST /admin/administrators/{id}/remove", admin(a.removeAdministrator))
 	mux.Handle("POST /admin/translators", admin(a.addTranslator))
 	mux.Handle("POST /admin/translators/{id}/{lang}/remove", admin(a.removeTranslator))
 
@@ -202,6 +205,87 @@ func (a app) render(w http.ResponseWriter, r *http.Request, status int, v view) 
 	v.Sightings = sightings
 
 	a.cfg.Render.Render(w, r, status, "admin", v)
+}
+
+// addAdministrator makes somebody who has signed up an administrator, for
+// the same reason a translator must have: an address with nobody behind it
+// would be the keys to the site for whoever signs up with it first.
+func (a app) addAdministrator(w http.ResponseWriter, r *http.Request) {
+	me, _ := mid.UserFrom(r.Context())
+
+	if err := r.ParseForm(); err != nil {
+		http.Error(w, "That form could not be read.", http.StatusBadRequest)
+
+		return
+	}
+
+	typed := r.PostFormValue("email")
+
+	email, err := types.ParseEmail(typed)
+	if err != nil {
+		a.render(w, r, http.StatusUnprocessableEntity, view{Problem: "administrator-email", Email: typed})
+
+		return
+	}
+
+	id, found, err := a.cfg.Users.UserIDByEmail(r.Context(), email)
+
+	switch {
+	case err != nil:
+		a.failed(w, r, err)
+
+		return
+	case !found:
+		a.render(w, r, http.StatusUnprocessableEntity, view{Problem: "administrator-unknown", Email: typed})
+
+		return
+	}
+
+	switch err := a.cfg.Users.SetSiteAdmin(r.Context(), a.cfg.Now(), id, true); {
+	case errors.Is(err, userbus.ErrNotFound):
+		// Disabled somebody cannot be made one; same words as nobody.
+		a.render(w, r, http.StatusUnprocessableEntity, view{Problem: "administrator-unknown", Email: typed})
+
+		return
+	case err != nil:
+		a.failed(w, r, err)
+
+		return
+	}
+
+	a.cfg.Log.Info("administrator named", "user_id", id.String(), "by", me.ID.String())
+
+	http.Redirect(w, r, "/admin#administrators", http.StatusSeeOther)
+}
+
+func (a app) removeAdministrator(w http.ResponseWriter, r *http.Request) {
+	me, _ := mid.UserFrom(r.Context())
+
+	id, err := types.ParseID(r.PathValue("id"))
+	if err != nil {
+		http.NotFound(w, r)
+
+		return
+	}
+
+	switch err := a.cfg.Users.SetSiteAdmin(r.Context(), a.cfg.Now(), id, false); {
+	case errors.Is(err, userbus.ErrNotFound):
+		http.NotFound(w, r)
+
+		return
+	case errors.Is(err, userbus.ErrLastAdministrator):
+		a.render(w, r, http.StatusUnprocessableEntity, view{Problem: "administrator-last"})
+
+		return
+	case err != nil:
+		a.failed(w, r, err)
+
+		return
+	}
+
+	a.cfg.Log.Info("administrator removed", "user_id", id.String(), "by", me.ID.String())
+
+	http.Redirect(w, r, "/admin#administrators", http.StatusSeeOther)
 }
 
 func translator(u userbus.User) translationbus.Translator {

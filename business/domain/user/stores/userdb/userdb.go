@@ -586,6 +586,34 @@ func (s *Store) BootstrapSpent(ctx context.Context) (bool, error) {
 	return spent, nil
 }
 
+// SetSiteAdmin changes whether somebody administers the site. Removing is
+// one statement that refuses unless another enabled administrator exists, so
+// the last one cannot be removed by two requests that each saw the other.
+func (s *Store) SetSiteAdmin(ctx context.Context, now time.Time, userID types.ID, admin bool) (bool, error) {
+	var (
+		res sql.Result
+		err error
+	)
+
+	if admin {
+		res, err = s.db.ExecContext(ctx,
+			`UPDATE users SET site_admin = 1, updated_at = ? WHERE id = ? AND enabled = 1 AND site_admin = 0`,
+			msOf(now), userID.String())
+	} else {
+		res, err = s.db.ExecContext(ctx,
+			`UPDATE users SET site_admin = 0, updated_at = ?
+			 WHERE id = ? AND site_admin = 1
+			   AND EXISTS (SELECT 1 FROM users o WHERE o.site_admin = 1 AND o.enabled = 1 AND o.id <> ?)`,
+			msOf(now), userID.String(), userID.String())
+	}
+
+	if err != nil {
+		return false, fmt.Errorf("changing who administers the site: %w", err)
+	}
+
+	return affected(res)
+}
+
 // CreateEmailChange records an address somebody has asked to move to.
 func (s *Store) CreateEmailChange(ctx context.Context, c userbus.EmailChange) error {
 	if _, err := s.db.ExecContext(ctx, `

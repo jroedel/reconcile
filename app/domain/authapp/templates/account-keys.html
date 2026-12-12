@@ -57,6 +57,8 @@
     {{if .Translates}}
     <label class="choice"><input type="radio" name="purpose" value="translate"{{if eq .Purpose "translate"}} checked{{end}}> {{t "Translating this site"}}</label>
     <p class="hint">{{t "For your own Claude, filling in the Spanish and Portuguese. Lasts 90 days."}}</p>
+    {{else}}
+    <p class="hint">{{t "A key for translating this site is offered only to the site administrator and the translators the administrator names."}}</p>
     {{end}}
   </fieldset>
   <div class="field">
