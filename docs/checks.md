@@ -54,6 +54,39 @@ sends shows the account as `XXXXXX1234`. Accounts are named by their id.
   sequence generator: a counter check or a second checkbook makes one stray
   number, which the list shows for what it is.
 
+## Documents sent with a check
+
+The paper that justifies a check — an invoice, a quote — can be sent with it,
+up to `MaxCheckDocuments` (10) a check, one file each (PNG, JPEG, WebP,
+HEIC or PDF, 20 MB). A document is **an ordinary receipt**, not a page of the
+check's image, so the accountant meets nothing new: it has its own thumbnail,
+note and name in the package, and sits on the transaction beside the check
+(`receiptbus.AddCheckDocument`, `receiptdb/documents.go`).
+
+- **Tied until the check is attached.** While the check is outstanding the
+  document is tied to it (`check_documents`): out of the waiting list, the
+  suggestions and Claude's `list_waiting_receipts`, so nobody attaches an
+  invoice to another charge by accident, and shown on the check's page and
+  in its line ("Documents sent with it"). Its note reads "Sent with check
+  N", the one trace the tie leaves.
+- **Released by attaching, whichever way** — a statement's import, numbering
+  the check, a person's attaching, or the bank's payment already being there
+  when it is sent. `receiptdb`'s `link()` does it in the attaching's own
+  transaction: every tied document gets the check's links, and the ties are
+  let go of. A check already on a transaction puts a new document there at
+  once. A document a person attaches by hand is theirs from then on, too.
+- **Void or removed checks free their documents**, into the waiting list:
+  derived from the check's state (`tiedSQL`), not written, so a check merged
+  away by a join, or un-voided, needs no other code.
+- **Sending again is safe**: the same bytes among a check's documents are
+  `already_there`, whether or not they are released yet. The ten count
+  released ones too, and the limit and the repeat are one statement, so two
+  sends at once cannot both get in.
+- **In the package**, a cleared check's documents are its transaction's
+  receipts. An outstanding or void check's, which have no transaction, go
+  under `checks/` as `…_doc_d_n.ext` and are listed after its pages in
+  `checks.csv`'s image paths.
+
 ## The API (`apiapp/checks.go`)
 
 Routes behind the `checks` scope (`docs/books-api.md`, "Scopes"), which
@@ -70,10 +103,11 @@ a program must tell apart also carries `code`, and what it needs to act on.
 | `POST /api/v1/accounts/{account}/checks?number=&amount=&payee=&written_on=YYYY-MM-DD&memo=&name=`, the image as the body (PNG, JPEG, WebP, HEIC or PDF, at most 20 MB) | `201 {outcome: "outstanding" \| "attached", check}` · `200 {outcome: "already_there", check}` · `409 code number_used, check` · `409 code amount_differs, bank, sent` · `422 code not_checking`. `400` for a field missing or malformed, before the image is kept |
 | `GET /api/v1/accounts/{account}/checks?state=outstanding\|all` | `{checks: [check]}`: the person's own checks in the account, newest written first. Outstanding by default |
 | `GET /api/v1/accounts/{account}/checks/{number}` | Always `200 {number, state: "free" \| "outstanding" \| "attached" \| "void" \| "cleared", check?, cleared?: [{amount, date}]}`. `404` means only that the key does not reach the account |
+| `POST /api/v1/accounts/{account}/checks/{number}/documents?name=`, the file as the body | `201 {outcome: "added", document, documents, check}` · `200 {outcome: "already_there", …}` · `404 code no_check` · `409 code voided` · `409 code too_many_documents, max` · `413` · `415` · `422 code not_checking` |
 | `POST /api/v1/accounts/{account}/checks/{number}/void` | `200 {check}` · `409 code cleared` · `404 code no_check` |
 
 A `check` is `{id, number, amount, payee, written_on, memo, state:
-"outstanding" | "attached" | "void", attached_to: [{id, url}], url}`.
+"outstanding" | "attached" | "void", attached_to: [{id, url}], documents: [{id, name, url}], url}`.
 Amounts are unsigned strings, such as `"12.34"`.
 
 **A 404 is never a free number.** On every route here, as everywhere in the
@@ -93,6 +127,11 @@ reach", so that a stranger learns nothing. A program that took a 404 for
 - **After printing**, send. Offline, queue the send and the voids in order,
   and send them again when the connection comes back: a repeat is
   `already_there`, and voiding a void check answers it as it is.
+- **Documents** go after the check, each with `…/documents`, one at a time,
+  in the order they should be read. `already_there` is success;
+  `too_many_documents` and `voided` are permanent, so do not retry them.
+  `GET /api/v1/checks/accounts` says the limits as `documents: {max,
+  max_bytes, types}`.
 - **A misprint**, such as a jam or a typo seen too late, is sent and then
   voided.
 - **Never** send or print a full account number.

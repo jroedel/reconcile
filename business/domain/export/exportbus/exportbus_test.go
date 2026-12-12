@@ -73,6 +73,10 @@ func TestNames(t *testing.T) {
 		t.Errorf("checkImagePath = %q", got)
 	}
 
+	if got := checkDocumentPath(void, 2, 1, filebus.PDF); got != "checks/1190_2026-07-05_45.50_diocesan-office_doc_2_1.pdf" {
+		t.Errorf("a document sent with a check: %s", got)
+	}
+
 	if got := checkImagePath(receiptbus.Receipt{Check: "1191"}, 2, filebus.PNG); got != "checks/1191_2.png" {
 		t.Errorf("checkImagePath, nothing read but the number = %q", got)
 	}

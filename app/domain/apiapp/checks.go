@@ -36,7 +36,10 @@ import (
 // CheckPatterns are the routes whose body is a check's image rather than
 // JSON: the muxer gives them a branch of their own, as it does a
 // receipt's.
-var CheckPatterns = []string{"POST " + Prefix + "/accounts/{account}/checks"}
+var CheckPatterns = []string{
+	"POST " + Prefix + "/accounts/{account}/checks",
+	"POST " + Prefix + "/accounts/{account}/checks/{number}/documents",
+}
 
 // maxPayeesFound is how many payees' names a search for completion gives.
 const maxPayeesFound = 20
@@ -99,6 +102,16 @@ func (a app) checkEndpoints() []Endpoint {
 			handler: a.checkNumber(checks),
 		},
 		{
+			Method: http.MethodPost, Path: Prefix + "/accounts/{account}/checks/{number}/documents", Scope: s,
+			Summary: fmt.Sprintf("Send a document that goes with a check already sent -- the invoice or quote it pays -- by the check's number: the file is the body, a PNG, JPEG, WebP, HEIC or PDF, at most 20 MB. A check takes %d. ", receiptbus.MaxCheckDocuments) +
+				"It is an ordinary receipt: it waits tied to its check, out of the receipts waiting for a match, and when the check is attached to its transaction it is attached there too. A check already attached puts it there at once. " +
+				"Send them after the check, one at a time, in the order they should be read. Sending the same file again is safe: the answer is the document it made the first time.",
+			Query:   []Field{{Name: "name", Type: "string", Required: true, Description: "The file's name, such as invoice-4471.pdf."}},
+			Body:    &Body{Encoding: "file", Fields: []Field{}},
+			Returns: `{outcome: "added" | "already_there", document: {id, name, url}, documents: [{id, name, url}], check}: 201 for a new document, 200 for already_there. Refused with 404 and code no_check when no check in the account has the number, 409 and code voided for a void check, 409 and code too_many_documents with max when the check has all it takes, 413 over 20 MB, 415 for another kind of file, and 422 and code not_checking for an account that is not a checking account in use.`,
+			handler: a.checkDocument(checks),
+		},
+		{
 			Method: http.MethodPost, Path: Prefix + "/accounts/{account}/checks/{number}/void", Scope: s,
 			Summary: "Void a check that was spoiled or never sent, by its number: it is kept, so the accountant can see why the number was skipped, but it is not outstanding and nothing is matched to it, and the number can be printed again. Voiding one that is void already answers it as it is.",
 			Returns: "{check}; 409 with code cleared when the bank has paid it, and 404 with code no_check when no check in the account has the number.",
@@ -120,6 +133,10 @@ func (rd *reader) check(rc receiptbus.Receipt) map[string]any {
 		"state": string(receiptbus.StateOf(rc)), "attached_to": attached, "url": rd.url("/receipts/" + rc.ID.String()),
 	}
 
+	if rc.CheckImage {
+		m["documents"] = rd.documents(rc.Documents)
+	}
+
 	if rc.HasAmount {
 		m["amount"] = rc.Amount
 	}
@@ -129,6 +146,25 @@ func (rd *reader) check(rc receiptbus.Receipt) map[string]any {
 	}
 
 	return m
+}
+
+// documents are what was sent with a check, in the order sent.
+func (rd *reader) documents(list []receiptbus.Receipt) []map[string]string {
+	out := make([]map[string]string, 0, len(list))
+	for _, d := range list {
+		out = append(out, rd.document(d))
+	}
+
+	return out
+}
+
+func (rd *reader) document(d receiptbus.Receipt) map[string]string {
+	name := d.Label()
+	if len(d.Files) > 0 {
+		name = d.Files[0].Name
+	}
+
+	return map[string]string{"id": d.ID.String(), "name": name, "url": rd.url("/receipts/" + d.ID.String())}
 }
 
 func (rd *reader) checks(list []receiptbus.Receipt) []map[string]any {
@@ -171,6 +207,11 @@ func (a app) checkRefused(w http.ResponseWriter, r *http.Request, rd *reader, er
 		coded(w, http.StatusUnprocessableEntity, "not_checking", "account", "Checks are drawn on a checking account that is in use: this one is a card, cash, kept for reference only, or archived.", nil)
 	case errors.Is(err, receiptbus.ErrNoCheck):
 		coded(w, http.StatusNotFound, "no_check", "number", "No check in this account has that number. Nothing was voided.", nil)
+	case errors.Is(err, receiptbus.ErrVoided):
+		coded(w, http.StatusConflict, "voided", "number", "That check was voided: a void check takes no documents. Nothing was kept.", nil)
+	case errors.Is(err, receiptbus.ErrTooManyDocuments):
+		coded(w, http.StatusConflict, "too_many_documents", "number", fmt.Sprintf("That check has %d documents, which is all one takes. Nothing was kept. Sending it again will not help.", receiptbus.MaxCheckDocuments),
+			map[string]any{"max": receiptbus.MaxCheckDocuments})
 	case errors.Is(err, receiptbus.ErrAttached):
 		coded(w, http.StatusConflict, "cleared", "number", "That check has cleared: the bank paid it, and it is on its transaction. It cannot be voided.", nil)
 	case isInvalid:
@@ -239,7 +280,9 @@ func (a app) checkAccounts(checks Receipts) http.HandlerFunc {
 			})
 		}
 
-		web.WriteJSON(w, http.StatusOK, map[string]any{"accounts": out})
+		web.WriteJSON(w, http.StatusOK, map[string]any{"accounts": out, "documents": map[string]any{
+			"max": receiptbus.MaxCheckDocuments, "max_bytes": receiptbus.MaxFile, "types": receiptbus.Accept,
+		}})
 	}
 }
 
@@ -345,22 +388,8 @@ func (a app) sendCheck(checks Receipts) http.HandlerFunc {
 
 		now := time.Now()
 
-		f, err := a.books.Uploads.Save(r.Context(), now, rd.me, name, r.Body, receiptbus.MaxFile, receiptbus.Accept)
-
-		_, overLimit := errors.AsType[*http.MaxBytesError](err)
-
-		switch {
-		case overLimit, errors.Is(err, filebus.ErrTooBig):
-			web.WriteJSON(w, http.StatusRequestEntityTooLarge, web.Problem("", "That image is larger than a check's may be, 20 MB. Nothing was kept."))
-
-			return
-		case errors.Is(err, filebus.ErrType):
-			web.WriteJSON(w, http.StatusUnsupportedMediaType, web.Problem("", "A check's image is a PNG, JPEG, WebP or HEIC picture, or a PDF, and this file is none of them, by its content. Nothing was kept. Send the file itself as the body."))
-
-			return
-		case err != nil:
-			a.fail(w, r, "keeping a check's image", err)
-
+		f, ok := a.keepFile(w, r, rd, now, name, "image of a check")
+		if !ok {
 			return
 		}
 
@@ -379,6 +408,88 @@ func (a app) sendCheck(checks Receipts) http.HandlerFunc {
 		}
 
 		web.WriteJSON(w, status, map[string]any{"outcome": outcome, "check": rd.check(sent.Check)})
+	}
+}
+
+// keepFile keeps the body of a request as an upload of the person's, and
+// answers for one that is too big or not a kind of file a receipt may be,
+// keeping nothing. what is how the refusal calls it.
+func (a app) keepFile(w http.ResponseWriter, r *http.Request, rd *reader, now time.Time, name, what string) (filebus.File, bool) {
+	f, err := a.books.Uploads.Save(r.Context(), now, rd.me, name, r.Body, receiptbus.MaxFile, receiptbus.Accept)
+
+	_, overLimit := errors.AsType[*http.MaxBytesError](err)
+
+	switch {
+	case overLimit, errors.Is(err, filebus.ErrTooBig):
+		web.WriteJSON(w, http.StatusRequestEntityTooLarge, web.Problem("", "That file is larger than an "+what+" may be, 20 MB. Nothing was kept."))
+	case errors.Is(err, filebus.ErrType):
+		web.WriteJSON(w, http.StatusUnsupportedMediaType, web.Problem("", "An "+what+" is a PNG, JPEG, WebP or HEIC picture, or a PDF, and this file is none of them, by its content. Nothing was kept. Send the file itself as the body."))
+	case err != nil:
+		a.fail(w, r, "keeping a file sent with a check", err)
+	default:
+		return f, true
+	}
+
+	return filebus.File{}, false
+}
+
+// checkDocument keeps a document sent with a check (receiptbus,
+// AddCheckDocument).
+func (a app) checkDocument(checks Receipts) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		id, ok := a.pathID(w, r, "account", "account")
+		if !ok {
+			return
+		}
+
+		name := r.URL.Query().Get("name")
+		if name == "" {
+			web.WriteJSON(w, http.StatusBadRequest, web.Problem("name", "Give the file's name as ?name=, such as invoice-4471.pdf."))
+
+			return
+		}
+
+		rd := a.reader(r)
+		number := r.PathValue("number")
+
+		// The account and the number are asked about before the bytes
+		// are kept: a check that is not there, or void, keeps nothing.
+		state, err := checks.CheckNumberState(r.Context(), rd.me, id, number)
+		if a.checkRefused(w, r, rd, err) {
+			return
+		}
+
+		switch state.State {
+		case receiptbus.NumberVoid:
+			a.checkRefused(w, r, rd, receiptbus.ErrVoided)
+
+			return
+		case receiptbus.NumberFree, receiptbus.NumberCleared:
+			a.checkRefused(w, r, rd, receiptbus.ErrNoCheck)
+
+			return
+		}
+
+		now := time.Now()
+
+		f, ok := a.keepFile(w, r, rd, now, name, "document sent with a check")
+		if !ok {
+			return
+		}
+
+		doc, err := checks.AddCheckDocument(r.Context(), now, rd.me, id, number, f.ID)
+		if a.checkRefused(w, r, rd, err) {
+			return
+		}
+
+		status, outcome := http.StatusCreated, "added"
+		if doc.Again {
+			status, outcome = http.StatusOK, "already_there"
+		}
+
+		web.WriteJSON(w, status, map[string]any{
+			"outcome": outcome, "document": rd.document(doc.Document), "documents": rd.documents(doc.Check.Documents), "check": rd.check(doc.Check),
+		})
 	}
 }
 

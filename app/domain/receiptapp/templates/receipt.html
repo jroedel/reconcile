@@ -6,6 +6,7 @@
 <p class="hint">{{if $v.UploadedBy}}{{t "Added by {who} on {date}." "who" $v.UploadedBy "date" ($r.CreatedAt.Format "2006-01-02")}}{{else}}{{t "Added on {date}." "date" ($r.CreatedAt.Format "2006-01-02")}}{{end}}</p>
 {{template "done" $v.Done}}
 {{template "problem" $v.Problem}}
+{{if $r.Tied}}<p class="notice">{{t "Sent with a check that has not cleared yet. It will be attached to the same transaction as the check, when the check is."}}</p>{{end}}
 {{if $r.Removed}}<p class="notice">{{t "This receipt was removed from its inbox."}}</p>{{end}}
 
 <section class="card pages">
@@ -17,6 +18,12 @@
 </figure>
 {{end}}
 </section>
+
+{{if $r.Documents}}<section class="card">
+<h2>{{t "Sent with this check"}}</h2>
+<ul class="receipts">{{range $r.Documents}}<li>{{template "receipt-line" .}}</li>{{end}}</ul>
+</section>
+{{end}}
 
 <section class="card">
 <h2>{{t "Attached to"}}</h2>

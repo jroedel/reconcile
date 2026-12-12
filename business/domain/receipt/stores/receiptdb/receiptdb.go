@@ -30,10 +30,11 @@ var _ receiptbus.Storer = (*Store)(nil)
 
 // Expected is what CheckSchema verifies at startup and on every /healthz.
 var Expected = sqldb.Expected{
-	"receipts":      {"id", "account_id", "project_id", "uploaded_by", "spent_on", "amount", "merchant", "note", "created_at", "removed_at", "check_number", "check_image", "check_memo", "check_written_on", "check_voided_at"},
-	"receipt_files": {"receipt_id", "position", "file_id"},
-	"receipt_links": {"receipt_id", "transaction_id", "linked_by", "linked_at"},
-	"check_inbox":   {"id", "user_id", "file_id", "added_at", "removed_at", "filed_at", "receipt_id"},
+	"receipts":        {"id", "account_id", "project_id", "uploaded_by", "spent_on", "amount", "merchant", "note", "created_at", "removed_at", "check_number", "check_image", "check_memo", "check_written_on", "check_voided_at"},
+	"receipt_files":   {"receipt_id", "position", "file_id"},
+	"receipt_links":   {"receipt_id", "transaction_id", "linked_by", "linked_at"},
+	"check_documents": {"check_id", "receipt_id", "added_at", "released_at"},
+	"check_inbox":     {"id", "user_id", "file_id", "added_at", "removed_at", "filed_at", "receipt_id"},
 }
 
 // Init creates the tables. After userdb, ledgerdb and filedb, which they
@@ -78,6 +79,16 @@ CREATE TABLE IF NOT EXISTS receipt_links (
 ) STRICT;
 
 CREATE INDEX IF NOT EXISTS receipt_links_transaction ON receipt_links (transaction_id);
+
+CREATE TABLE IF NOT EXISTS check_documents (
+    check_id    TEXT    NOT NULL REFERENCES receipts (id),
+    receipt_id  TEXT    NOT NULL REFERENCES receipts (id),
+    added_at    INTEGER NOT NULL,
+    released_at INTEGER,
+    PRIMARY KEY (check_id, receipt_id)
+) STRICT;
+
+CREATE INDEX IF NOT EXISTS check_documents_receipt ON check_documents (receipt_id);
 `
 
 	if _, err := db.ExecContext(ctx, schema); err != nil {
@@ -214,6 +225,15 @@ type execer interface {
 // link is one statement that is its own claim: a second attach of the same
 // pair changes nothing.
 func link(ctx context.Context, db execer, receiptID types.ID, l receiptbus.Link) error {
+	if err := linkOne(ctx, db, receiptID, l); err != nil {
+		return err
+	}
+
+	return release(ctx, db, receiptID, l)
+}
+
+// linkOne is the attachment itself.
+func linkOne(ctx context.Context, db execer, receiptID types.ID, l receiptbus.Link) error {
 	if _, err := db.ExecContext(ctx, `
 INSERT INTO receipt_links (receipt_id, transaction_id, linked_by, linked_at) VALUES (?, ?, ?, ?)
 ON CONFLICT (receipt_id, transaction_id) DO NOTHING`,
@@ -228,9 +248,12 @@ ON CONFLICT (receipt_id, transaction_id) DO NOTHING`,
 	return nil
 }
 
-// Link attaches a receipt to a transaction.
+// Link attaches a receipt to a transaction. In one transaction, because
+// attaching a check image also attaches the documents tied to it (release).
 func (s *Store) Link(ctx context.Context, receiptID types.ID, l receiptbus.Link) error {
-	return link(ctx, s.db, receiptID, l)
+	return s.inTx(ctx, nil, func(tx *sql.Tx) error {
+		return link(ctx, tx, receiptID, l)
+	})
 }
 
 // Unlink takes it off.
@@ -414,7 +437,7 @@ func (s *Store) InHomes(ctx context.Context, homes []types.Scope, waitingOnly bo
 
 	where := `(r.account_id IN (` + marks(len(accounts)) + `) OR r.project_id IN (` + marks(len(projects)) + `))`
 	if waitingOnly {
-		where += ` AND r.removed_at IS NULL AND r.check_voided_at IS NULL AND NOT EXISTS (SELECT 1 FROM receipt_links l WHERE l.receipt_id = r.id)`
+		where += ` AND r.removed_at IS NULL AND r.check_voided_at IS NULL AND NOT EXISTS (SELECT 1 FROM receipt_links l WHERE l.receipt_id = r.id) AND NOT ` + tiedSQL
 	}
 
 	args := make([]any, 0, len(accounts)+len(projects))
@@ -548,7 +571,7 @@ func marks(n int) string {
 func (s *Store) load(ctx context.Context, where string, args ...any) ([]receiptbus.Receipt, error) {
 	rows, err := s.db.QueryContext(ctx, `
 SELECT r.id, r.account_id, r.project_id, r.uploaded_by, r.spent_on, r.amount, r.merchant, r.note, r.created_at, r.removed_at, r.check_number, r.check_image,
-       r.check_memo, r.check_written_on, r.check_voided_at
+       r.check_memo, r.check_written_on, r.check_voided_at, `+tiedSQL+`
 FROM receipts r WHERE `+where+` ORDER BY r.created_at DESC, r.rowid DESC`, args...)
 	if err != nil {
 		return nil, fmt.Errorf("reading receipts: %w", err)
@@ -583,7 +606,11 @@ FROM receipts r WHERE `+where+` ORDER BY r.created_at DESC, r.rowid DESC`, args.
 		return nil, err
 	}
 
-	return out, s.loadLinks(ctx, out, index, sub, args)
+	if err := s.loadLinks(ctx, out, index, sub, args); err != nil {
+		return nil, err
+	}
+
+	return out, s.loadDocuments(ctx, out)
 }
 
 func (s *Store) loadFiles(ctx context.Context, out []receiptbus.Receipt, index map[types.ID]int, sub string, args []any) error {
@@ -682,7 +709,7 @@ func scan(row scanner) (receiptbus.Receipt, error) {
 		at               int64
 	)
 
-	if err := row.Scan(&id, &account, &project, &by, &spent, &amount, &r.Merchant, &r.Note, &at, &removed, &r.Check, &r.CheckImage, &r.Memo, &written, &voided); err != nil {
+	if err := row.Scan(&id, &account, &project, &by, &spent, &amount, &r.Merchant, &r.Note, &at, &removed, &r.Check, &r.CheckImage, &r.Memo, &written, &voided, &r.Tied); err != nil {
 		return r, fmt.Errorf("reading a receipt: %w", err)
 	}
 

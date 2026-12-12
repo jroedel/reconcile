@@ -538,6 +538,17 @@ func (b *Business) checks(ctx context.Context, actor, accountID types.ID, from, 
 				paths = append(paths, path)
 				p.Entries = append(p.Entries, Entry{Path: path, File: f})
 			}
+
+			// What was sent with it, kept beside it and listed after its
+			// pages: a check on a transaction has its documents there,
+			// as receipts, but one not yet paid has them nowhere else.
+			for d, doc := range l.Documents {
+				for i, f := range doc.Files {
+					path := n.free(checkDocumentPath(l.Receipt, d+1, i+1, f.ContentType))
+					paths = append(paths, path)
+					p.Entries = append(p.Entries, Entry{Path: path, File: f})
+				}
+			}
 		}
 
 		p.Checks = append(p.Checks, CheckRow{CheckLine: l, Images: paths})
@@ -900,6 +911,17 @@ func checkImagePath(rc receiptbus.Receipt, page int, contentType string) string 
 	}
 
 	return fmt.Sprintf("checks/%s_%d%s", name, page, extension(contentType))
+}
+
+// checkDocumentPath is where a page of a document sent with a check goes,
+// when the check has no transaction in the package: the check's own name
+// with _doc_d_n, the document and its page, so that it sorts after the
+// check and is never taken for another of its pages.
+func checkDocumentPath(rc receiptbus.Receipt, doc, page int, contentType string) string {
+	base := checkImagePath(rc, 0, contentType)
+	base = strings.TrimSuffix(base, "_0"+extension(contentType))
+
+	return fmt.Sprintf("%s_doc_%d_%d%s", base, doc, page, extension(contentType))
 }
 
 // receiptPath is where one page of a receipt goes:
