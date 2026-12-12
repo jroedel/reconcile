@@ -1,5 +1,8 @@
 # Every pull request, and main. Nothing here touches the server; deploying is
-# deploy.yml. Taken from stewards.
+# deploy.yml, which starts when this workflow has passed on a push to main.
+# Taken from stewards, and since 2026-12 arranged as eumaeus, belfry and
+# house-tablet have theirs: jobs side by side, the tests in shards, a Go
+# cache per job, and a superseded run cancelled.
 #
 # The trigger is `pull_request`, never `pull_request_target`. This repository is
 # public, so a pull request can come from anybody's fork, and
@@ -7,19 +10,40 @@
 # token and secrets. Under `pull_request` a fork gets a read-only token and no
 # secrets at all -- and this workflow needs neither.
 #
-# The steps are separate rather than one `make test`, so that a red run names
-# which of them failed on its own line instead of making somebody read the log
-# to find out.
+# NAMED "ci", and deploy.yml's workflow_run reads it by that name: renaming
+# this workflow stops every deploy without an error anywhere.
+#
+# The jobs are separate so that a red run names which of them failed on its
+# own line, and so that they run at once: the whole run takes as long as its
+# slowest job, not the sum. Every job runs on every pull request, none is
+# conditional, because dependabot-merge.yml reads every check run on a
+# commit and a skipped one is not a pass.
 #
 # Actions are pinned to a commit rather than a tag. A tag is a moving pointer
 # its owner can repoint, and a third-party action runs with access to this
 # workflow's token -- so "v7" means "whatever v7 happens to be that morning".
 name: ci
 
+# GitHub Actions does not expand YAML anchors, so the list is written twice.
+# Docs and the instructions to agents change no behaviour, so a pull request
+# that touches only those runs nothing, and a push of only those deploys
+# nothing (docs/ is read by nothing at runtime).
 on:
-  pull_request:
   push:
     branches: [main]
+    paths-ignore:
+      - "docs/**"
+      - "README.md"
+      - "CLAUDE.md"
+      - "AGENTS.md"
+      - ".claude/**"
+  pull_request:
+    paths-ignore:
+      - "docs/**"
+      - "README.md"
+      - "CLAUDE.md"
+      - "AGENTS.md"
+      - ".claude/**"
 
   # For go-version.yml. A pull request opened with the repository's token
   # triggers no workflows, so the Go version pull request would never get a
@@ -31,9 +55,34 @@ on:
 permissions:
   contents: read
 
+# A push to a branch while its last run is still going makes that run moot,
+# and a stack of pull requests pushed one after another used to run all of
+# them to the end. Per ref, so one branch never cancels another's. On main it
+# cancels an older push's run in favour of the newer one, which tests the
+# older one's changes as well; deploy.yml starts only from a run that
+# completed, so a cancelled one deploys nothing.
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
-  check:
+  # The unit tests, with the race detector, in three shards that run side by
+  # side. The suite is about twenty CPU-minutes under -race, most of it two
+  # packages, and a hosted runner has four cores: one job took about five
+  # minutes; each shard takes about a third of that. scripts/go-test-shard
+  # says which packages, and which tests of those two, go where, and the
+  # checks job asserts that every one is in exactly one shard.
+  test:
+    name: test (${{ matrix.shard }}/3)
     runs-on: ubuntu-latest
+    timeout-minutes: 20
+
+    strategy:
+      # One shard failing should not cancel the others: the point of a red
+      # run is to see everything that is wrong with it.
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3]
 
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -43,34 +92,174 @@ jobs:
           # From go.mod, so the toolchain in CI is the one the module declares
           # and there is no second place to bump.
           go-version-file: go.mod
-          cache: true
+          cache: false
 
+      # The Go module and build caches, restored here and saved at the end
+      # of the job, on a push to main only.
+      #
+      # setup-go's own cache is keyed on go.sum alone, and a cache that hits
+      # is never saved again: the entry kept is whatever the first run after
+      # a go.sum change happened to build, and every run after it rebuilds
+      # everything changed since, race-instrumented SQLite included. Here the
+      # key ends in the commit, so each push to main saves a newer entry, and
+      # a run restores the newest one whose prefix matches: the same go.sum
+      # first, then any.
+      #
+      # Per job, and per shard, because each one builds different things --
+      # a shard's race-instrumented test binaries, the checks job's vet and
+      # static release build -- and one shared entry would hold only whichever
+      # job saved it. Pull requests restore main's entries and save none, so
+      # the 10 GB the repository gets is spent on main's lineage, oldest
+      # evicted first. A test passing from the cache on main is the same
+      # result: go test keys it on the source, the dependencies, the
+      # environment and the files the test opened.
+      - name: Restore the Go caches
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/go/pkg/mod
+            ~/.cache/go-build
+          key: go-${{ runner.os }}-${{ github.job }}${{ matrix.shard }}-${{ hashFiles('go.sum') }}-${{ github.sha }}
+          restore-keys: |
+            go-${{ runner.os }}-${{ github.job }}${{ matrix.shard }}-${{ hashFiles('go.sum') }}-
+            go-${{ runner.os }}-${{ github.job }}${{ matrix.shard }}-
+
+      # The .deb files scripts/ci-apt-install downloaded last time, so a run
+      # usually installs without touching the mirror (that script says why).
+      # Keyed on the runner image, which moves about weekly and brings newer
+      # package lists with it; shards share an entry, since they install the
+      # same thing.
+      - name: Key the apt cache by the runner image
+        id: apt
+        run: echo "key=apt-${ImageOS:-unknown}-${ImageVersion:-unknown}-${{ github.job }}" >> "$GITHUB_OUTPUT"
+
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/ci-apt
+          key: ${{ steps.apt.outputs.key }}
+
+      # The server reads PDF statements with poppler's pdftotext; without it
+      # here those tests skip, and a skipped test checks nothing. Every shard
+      # installs it, rather than tracking which packages need it.
       - name: poppler, for the PDF statement tests
-        # The server reads PDF statements with poppler's pdftotext; without
-        # it here those tests skip, and a skipped test checks nothing.
-        run: sudo apt-get update -q && sudo apt-get install -y -q --no-install-recommends poppler-utils
+        env:
+          CI_APT_CACHE: ~/.cache/ci-apt
+        run: scripts/ci-apt-install poppler-utils
+
+      - name: unit tests, shard ${{ matrix.shard }} of 3, with the race detector
+        run: python3 scripts/go-test-shard run ${{ matrix.shard }} 3 -race
+
+      - name: Save the Go caches
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/go/pkg/mod
+            ~/.cache/go-build
+          key: go-${{ runner.os }}-${{ github.job }}${{ matrix.shard }}-${{ hashFiles('go.sum') }}-${{ github.sha }}
+
+  # Everything that is not the unit tests or the browser: the shards cover
+  # the module, vet and gofmt and the data guard, the shell tests, the
+  # JavaScript's, the vulnerability scan and the static release build.
+  checks:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+          cache: false
+
+      # The Go caches: see the test job.
+      - name: Restore the Go caches
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/go/pkg/mod
+            ~/.cache/go-build
+          key: go-${{ runner.os }}-${{ github.job }}-${{ hashFiles('go.sum') }}-${{ github.sha }}
+          restore-keys: |
+            go-${{ runner.os }}-${{ github.job }}-${{ hashFiles('go.sum') }}-
+            go-${{ runner.os }}-${{ github.job }}-
+
+      # Every package, and every test of the two that are split, in exactly
+      # one of the test job's shards. A test the split left out would be a
+      # test that never runs, with the build green.
+      - name: The shards cover every test
+        run: make shard-check
 
       - name: lint
         run: make lint
 
-      - name: unit tests, with the race detector
-        run: make test-unit
-
       - name: shell tests
         run: make shell-test
 
-      # The share page's script and its service worker are plain
-      # JavaScript modules with no build step, so nothing else would
-      # notice them breaking until somebody shared a month of checks.
-      # Node's own test runner, so there is nothing to install from npm;
-      # Node itself is pinned here because the browser tests need 22 or
-      # later and the runner's own may be older. Taken from stewards.
+      # The share page's script and its service worker are plain JavaScript
+      # modules with no build step, so nothing else would notice them
+      # breaking until somebody shared a month of checks. Node's own test
+      # runner, so there is nothing to install from npm.
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 24
 
       - name: JavaScript tests
         run: make test-js
+
+      - name: vulnerability scan
+        run: make vuln-check
+
+      - name: the release build is static
+        # Not a duplicate of `go build`. The server has no Go toolchain and gets
+        # one file, so a build that quietly links this runner's glibc is a
+        # deploy that dies on the host. `make release` asserts the result is
+        # statically linked.
+        run: make release
+
+      - name: Save the Go caches
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/go/pkg/mod
+            ~/.cache/go-build
+          key: go-${{ runner.os }}-${{ github.job }}-${{ hashFiles('go.sum') }}-${{ github.sha }}
+
+  # The pages with scripts, in the runner's own Chrome, against a server built
+  # from this commit: a share caught by the worker under the real header
+  # policy. CI is set here, so a missing Chrome fails the step rather than
+  # skipping it.
+  browser:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+          cache: false
+
+      # The Go caches: see the test job.
+      - name: Restore the Go caches
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/go/pkg/mod
+            ~/.cache/go-build
+          key: go-${{ runner.os }}-${{ github.job }}-${{ hashFiles('go.sum') }}-${{ github.sha }}
+          restore-keys: |
+            go-${{ runner.os }}-${{ github.job }}-${{ hashFiles('go.sum') }}-
+            go-${{ runner.os }}-${{ github.job }}-
+
+      # Node itself is pinned here because the browser tests need 22 or
+      # later and the runner's own may be older.
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
 
       # Chrome's first start on a fresh runner is slow, and every later
       # start, even with a new profile, is not: what it builds the first
@@ -85,20 +274,15 @@ jobs:
         timeout-minutes: 3
         run: time google-chrome --headless=new --no-sandbox --user-data-dir="$(mktemp -d)" --dump-dom about:blank
 
-      # In the runner's own Chrome, against a server built from this
-      # commit: a share caught by the worker under the real header policy.
-      # CI is set here, so a missing Chrome fails this step rather than
-      # skipping it.
       - name: browser tests
         timeout-minutes: 10
         run: make test-browser
 
-      - name: vulnerability scan
-        run: make vuln-check
-
-      - name: the release build is static
-        # Not a duplicate of `go build`. The server has no Go toolchain and gets
-        # one file, so a build that quietly links this runner's glibc is a
-        # deploy that dies on the host. `make release` asserts the result is
-        # statically linked.
-        run: make release
+      - name: Save the Go caches
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/go/pkg/mod
+            ~/.cache/go-build
+          key: go-${{ runner.os }}-${{ github.job }}-${{ hashFiles('go.sum') }}-${{ github.sha }}

@@ -1,0 +1,227 @@
+#!/usr/bin/env python3
+"""Run shard K of N of this module's tests, for CI's race-detector job.
+
+    scripts/go-test-shard run K N -race     # run one shard (go test's flags after N)
+    scripts/go-test-shard plan K N          # say what is in it, run nothing
+    scripts/go-test-shard --check N         # prove the N shards cover every test once
+
+Why shards at all: the race suite is about twenty CPU-minutes, nearly all of
+it the race detector instrumenting the pure-Go SQLite, so one job could not
+finish it in under about five minutes however it was arranged; three jobs,
+each with its own cores, take a third of it each.
+
+Why by test, not only by package: two packages are most of the suite
+(measured 2026-12-11, CPU-seconds of `go test -race` run alone):
+
+    app/sdk/muxer                 905   128 tests, each a whole site and database
+    business/domain/ledger/ledgerbus 141   121 tests, run one after another
+    everything else               ~150   in about forty packages
+
+Packages alone would leave the slowest shard no faster than muxer is. So
+those two are split test by test, and each shard runs its part of them with
+-run, beside its whole packages, as separate `go test` processes at once
+(ledgerbus's tests run in turn, so a shard that runs it alone uses one core of
+its four).
+
+How they are balanced: longest first, each item to the shard with the least
+work so far. The weights are measured CPU-seconds; a test of a split package
+that is not listed counts as that package's default. A weight gone stale costs
+balance, never coverage: every package from `go list ./...`, and every test
+function in the split ones, lands in exactly one shard whatever the table
+says, and the CI job asserts that (--check), against `go test -list`.
+
+The tests of a split package are read from its _test.go files rather than
+from `go test -list`, so that a shard that does not run a package does not
+compile its tests to find out what they are.
+
+Refresh the weights with
+    for p in $(go list ./...); do /usr/bin/time -f "%U %S $p" go test -race -count=1 -p 1 $p; done
+or when one shard is visibly the slowest in CI for a while.
+"""
+
+import os
+import re
+import subprocess
+import sys
+
+# CPU-seconds, user plus system, of one package's tests under -race.
+WEIGHTS = {
+    "business/domain/receipt/receiptbus": 29,
+    "business/domain/report/reportbus": 25,
+    "foundation/imaging": 13,
+    "business/domain/question/questionbus": 11,
+    "business/domain/budget/budgetbus": 6,
+    "business/domain/ledger/stores/ledgerdb": 5,
+    "business/domain/user/userbus": 5,
+    "business/domain/digest/digestbus": 4,
+    "business/domain/tenancy/tenancybus": 4,
+    "business/domain/receipt/stores/receiptdb": 3,
+    "business/domain/file/filebus": 3,
+    "business/domain/category/categorybus": 3,
+    "app/sdk/page": 2,
+    "cmd/reconcile": 2,
+}
+
+# The packages split by test, with what one of their tests costs unless
+# TEST_WEIGHTS says otherwise: muxer's 905 over 128 tests, ledgerbus's 141
+# over 121 less the two below.
+SPLIT = {
+    "app/sdk/muxer": 7,
+    "business/domain/ledger/ledgerbus": 1,
+}
+
+TEST_WEIGHTS = {
+    "business/domain/ledger/ledgerbus": {
+        "TestTheAccountantsLists": 21,
+        "TestEveryFixtureIsIdempotent": 8,
+    },
+}
+
+# A test function the go tool would run: Test, Example or Fuzz, then not a
+# lower-case letter. TestMain takes *testing.M, so is not matched.
+TEST_FUNC = re.compile(r"^func (Test(?:[^a-z]\w*)?)\(\w+ \*testing\.T\)", re.M)
+OTHER_FUNC = re.compile(r"^func ((?:Example|Fuzz)(?:[^a-z]\w*)?)\(", re.M)
+
+
+def run(*args):
+    return subprocess.run(args, check=True, capture_output=True, text=True).stdout
+
+
+def module():
+    return run("go", "list", "-m").strip()
+
+
+def packages():
+    """Every package of the module with its directory, by import path."""
+    out = run("go", "list", "-f", "{{.ImportPath}}\t{{.Dir}}", "./...")
+    return dict(line.split("\t") for line in out.splitlines())
+
+
+def tests_in(directory):
+    names = []
+    for entry in sorted(os.listdir(directory)):
+        if entry.endswith("_test.go"):
+            with open(os.path.join(directory, entry), encoding="utf-8") as f:
+                text = f.read()
+            names += TEST_FUNC.findall(text) + OTHER_FUNC.findall(text)
+    return sorted(set(names))
+
+
+def items(pkgs):
+    """What there is to share out: (weight, package, test or None)."""
+    prefix = module() + "/"
+    out = []
+    for path, directory in pkgs.items():
+        short = path.removeprefix(prefix)
+        if short in SPLIT:
+            for name in tests_in(directory):
+                weight = TEST_WEIGHTS.get(short, {}).get(name, SPLIT[short])
+                out.append((weight, path, name))
+        else:
+            out.append((WEIGHTS.get(short, 1), path, None))
+    return out
+
+
+def shards(pkgs, n):
+    load = [0] * n
+    out = [[] for _ in range(n)]
+    for weight, path, name in sorted(items(pkgs), key=lambda i: (-i[0], i[1], i[2] or "")):
+        k = load.index(min(load))
+        load[k] += weight
+        out[k].append((path, name))
+    return out, load
+
+
+def invocations(shard):
+    """One `go test` per split package, and one for all the whole ones."""
+    whole = sorted(path for path, name in shard if name is None)
+    parts = {}
+    for path, name in shard:
+        if name is not None:
+            parts.setdefault(path, []).append(name)
+
+    out = []
+    if whole:
+        out.append((None, whole, []))
+    for path in sorted(parts):
+        regex = "^(" + "|".join(sorted(parts[path])) + ")$"
+        out.append((path, [path], ["-run", regex]))
+    return out
+
+
+def check(n):
+    pkgs = packages()
+    got, _ = shards(pkgs, n)
+    seen = [item for shard in got for item in shard]
+    want = [(path, name) for _, path, name in items(pkgs)]
+    if sorted(seen, key=str) != sorted(want, key=str) or len(set(seen)) != len(seen):
+        print("the shards do not add up to the module's tests", file=sys.stderr)
+        return 1
+
+    # The split packages' tests, as the source scan found them, against what
+    # the go tool says they are.
+    prefix = module() + "/"
+    for path, directory in pkgs.items():
+        if path.removeprefix(prefix) not in SPLIT:
+            continue
+        listed = {
+            line for line in run("go", "test", "-list", ".", path).splitlines()
+            if re.match(r"^(Test|Example|Fuzz)", line)
+        }
+        scanned = set(tests_in(directory))
+        if listed != scanned:
+            print(f"{path}: the source scan and `go test -list` disagree: "
+                  f"only listed {sorted(listed - scanned)}, only scanned {sorted(scanned - listed)}",
+                  file=sys.stderr)
+            return 1
+
+    print(f"{len(pkgs)} packages, {len(want)} items, in {n} shards, each exactly once")
+    return 0
+
+
+def main(argv):
+    if len(argv) == 2 and argv[0] == "--check":
+        return check(int(argv[1]))
+
+    if len(argv) < 3 or argv[0] not in ("run", "plan"):
+        print("usage: go-test-shard run K N [go test flags] | plan K N | --check N", file=sys.stderr)
+        return 2
+
+    mode, k, n, flags = argv[0], int(argv[1]), int(argv[2]), argv[3:]
+    if not 1 <= k <= n:
+        print(f"shard {k} of {n}?", file=sys.stderr)
+        return 2
+
+    got, load = shards(packages(), n)
+    shard = got[k - 1]
+    runs = invocations(shard)
+    print(f"shard {k}/{n}: {len(shard)} items, ~{load[k - 1]} CPU-s of {sum(load)}, "
+          f"{len(runs)} go test processes at once", file=sys.stderr)
+
+    if mode == "plan":
+        for _, targets, extra in runs:
+            print(" ".join(extra), f"{len(targets)} package(s)", targets[0] if len(targets) == 1 else "")
+        return 0
+
+    # At once, each through scripts/go-test so that passing packages are
+    # counted rather than listed, and each one's output kept and printed in
+    # turn: two processes writing to one log would interleave their lines.
+    here = os.path.dirname(os.path.abspath(__file__))
+    procs = []
+    for _, targets, extra in runs:
+        procs.append(subprocess.Popen(
+            [os.path.join(here, "go-test"), *flags, *extra, *targets],
+            stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True,
+        ))
+
+    status = 0
+    for (label, targets, _), proc in zip(runs, procs):
+        out, _ = proc.communicate()
+        print(f"--- {label or str(len(targets)) + ' whole packages'}")
+        print(out, end="")
+        status = status or proc.returncode
+    return status
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

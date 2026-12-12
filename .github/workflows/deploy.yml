@@ -5,9 +5,29 @@
 # up, swap, start, health-check on the loopback, roll back on failure, then
 # check from outside. There is no separate install; the first run is one.
 #
-# Two jobs, and the second `needs` the first, so a red test is a deploy that
-# never starts. The checks repeat ci.yml's rather than trusting that the run
-# which produced this commit was the run that passed.
+# A push to main deploys once CI has passed on it, not alongside it. Until
+# 2026-12 both started on the push and this ran lint, the unit tests and the
+# shell tests itself, about five of its six minutes, while CI ran the same
+# commands next to it. Now CI's green is the gate: this starts when CI
+# completes, deploys only a success of a push to main in this repository, and
+# checks out the very commit CI tested (head_sha, below; a workflow_run checks
+# out the tip of main by default, which may be a newer commit nobody has
+# tested yet). The gate is wider than the duplicate was: the shards' coverage,
+# the browser tests, the vulnerability scan and the static-binary proof now
+# stop a deploy too.
+#
+# Which pushes deploy is now CI's paths-ignore, not a list here: workflow_run
+# has no path filter of its own. A push that changes only docs/, the README or
+# the instructions to agents runs no CI and so deploys nothing, which is right:
+# the binary would be the same.
+#
+# workflow_run reads CI by its name, "ci". Renaming that workflow stops every
+# deploy without an error anywhere; ci.yml says so too.
+#
+# workflow_dispatch has no CI run in front of it -- dependabot-merge.yml's
+# dispatch after a bump it merged (a push with the repository's token
+# triggers no CI), and a deploy started by hand -- so those still run the
+# checks here, in `check`, which a CI-started deploy skips.
 #
 # What this workflow deliberately does not have: any runtime credential. Those
 # reach the server's config.toml from a person's machine with
@@ -16,7 +36,9 @@
 name: deploy
 
 on:
-  push:
+  workflow_run:
+    workflows: [ci]
+    types: [completed]
     branches: [main]
 
   # A deploy that only a commit can trigger is one that cannot be re-run after
@@ -34,16 +56,22 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  # Only for a dispatch: after CI, the tests have already passed on this
+  # commit and are not run again.
   check:
     runs-on: ubuntu-latest
 
     # With nowhere to deploy to, skip rather than go red. APP_HOST is the
     # sentinel because it is a variable, so the condition can be read, and
     # make deploy-send-secrets is what sets it.
-    if: vars.APP_HOST != ''
+    if: vars.APP_HOST != '' && github.event_name == 'workflow_dispatch'
 
     steps:
+      # The commit CI passed, when CI is what started this; on a dispatch the
+      # workflow_run expression is empty and this is main as it stands.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.workflow_run.head_sha || github.sha }}
 
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
@@ -67,14 +95,34 @@ jobs:
   ship:
     needs: check
     runs-on: ubuntu-latest
-    if: vars.APP_HOST != ''
+
+    # From CI, only a green run on a push to main in this repository: not a
+    # pull request's run (a fork can name its branch main), and not CI
+    # dispatched by hand, which is checking something rather than shipping it.
+    # From a dispatch, only after `check` passed. `check` is skipped for a
+    # CI-started deploy, and a job that needs a skipped one is skipped unless
+    # its condition says otherwise, so this says so: !cancelled() and each
+    # result named.
+    if: >-
+      !cancelled() && vars.APP_HOST != '' && (
+        (github.event_name == 'workflow_dispatch' && needs.check.result == 'success') || (
+          github.event_name == 'workflow_run' &&
+          github.event.workflow_run.conclusion == 'success' &&
+          github.event.workflow_run.event == 'push' &&
+          github.event.workflow_run.head_repository.full_name == github.repository
+        )
+      )
 
     # Named so that a required reviewer can be added in the repository
     # settings without touching this file.
     environment: production
 
     steps:
+      # The commit CI passed, when CI is what started this; on a dispatch the
+      # workflow_run expression is empty and this is main as it stands.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.workflow_run.head_sha || github.sha }}
 
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
