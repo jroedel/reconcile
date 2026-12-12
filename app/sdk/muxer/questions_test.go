@@ -57,6 +57,14 @@ func TestQuestionsOnTheSite(t *testing.T) {
 		}
 	}
 
+	// The note about who answers is for the others: the asker is not told
+	// that her own words would answer her question.
+	if strings.Contains(page, "A reply from anybody but the person who asked") {
+		t.Error("the asker is told that a reply from anybody else answers it")
+	}
+
+	wantBody(t, e.owner.get(question), "A reply from anybody but the person who asked answers the question.")
+
 	// The thing's page says a question waits, and lists it.
 	wantBody(t, e.owner.get(coffee), "A question about this is waiting for its answer.", `href="`+question+`"`, "Whose coffee was this?</a>")
 
