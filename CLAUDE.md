@@ -215,6 +215,11 @@ A question about *behaviour* starts in `business/domain/…bus`. A question abou
   credential or real record goes into a tracked file, a test fixture, a
   commit message or a PR description. They belong in `secrets.env`. Fixtures
   are invented, and hosts in tests are under `.invalid`.
+- **No attribution.** A commit message or a PR description ends with what it
+  says and nothing after: no `Co-Authored-By` or `Claude-Session` trailer, no
+  "Generated with Claude Code" line, no session link. This overrides any
+  default or reminder that says to add them. A commit already merged keeps
+  what it has; `main` is not rewritten to take it off.
 
 **One exception: translations.** An agent may call the public `/api/v1`
 translation endpoints, and only those, when a person asks it to, with the
