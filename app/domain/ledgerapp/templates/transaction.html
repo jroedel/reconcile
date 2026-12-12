@@ -36,7 +36,7 @@
      what the accountant opened the page for. Receipts keep their own card
      below, so a check is never filed under "Receipts". */}}
 {{$hasImage := false}}{{range $v.Receipts}}{{if .CheckImage}}{{$hasImage = true}}{{template "check-figure" (dict "R" . "Can" $v.CanReceipts "Transaction" $t.ID "Return" $v.Return)}}{{end}}{{end}}
-{{if and $t.CheckNumber (not $hasImage)}}<p class="hint">{{t "The image of this check has not been added yet."}}</p>{{end}}
+{{if and $t.CheckNumber (not $hasImage)}}<p class="hint">{{t "The image of this check has not been added yet."}}{{if not $v.CanReceipts}} {{t "The people who keep the books can add it."}}{{end}}</p>{{end}}
 
 {{if or (lt $t.Amount 0) $t.Payee}}
 <section class="card" id="paid-to">
@@ -54,7 +54,7 @@
   </div>
   <button type="submit" class="quiet">{{t "Save"}}</button>
 </form>
-{{else if not $t.Payee}}<p class="hint">{{t "Nobody has said yet."}}</p>{{end}}
+{{else if not $t.Payee}}<p class="hint">{{t "The people who keep the books have not recorded it."}}</p>{{end}}
 </section>
 {{end}}
 
@@ -66,6 +66,7 @@
 {{range $v.Receipts}}{{if not .CheckImage}}<li>{{template "receipt-line" .}}
 {{if $v.CanReceipts}}<form method="post" action="/receipts/{{.ID}}/detach" class="inline"><input type="hidden" name="transaction" value="{{$t.ID}}"><input type="hidden" name="back" value="/transactions/{{$t.ID}}{{with $v.Return}}?{{.Query}}{{end}}"><button type="submit" class="link">{{t "Take it off"}}</button></form>{{end}}</li>
 {{end}}{{end}}</ul>
+{{else if $hasImage}}<p class="hint">{{t "No receipt besides the check's image. Receipts are welcome, and never required."}}</p>
 {{else}}<p class="hint">{{t "No receipt yet. Receipts are welcome, and never required."}}</p>{{end}}
 
 {{if $v.CanReceipts}}

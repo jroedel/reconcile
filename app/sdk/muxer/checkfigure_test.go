@@ -45,6 +45,10 @@ func TestACheckImageHeadsItsTransaction(t *testing.T) {
 		t.Error("the image is below whom it was paid to")
 	}
 
+	if !strings.Contains(with, "No receipt besides the check") || strings.Contains(with, "No receipt yet.") {
+		t.Error("a check whose only receipt is its image contradicts the list's count")
+	}
+
 	if strings.Contains(with, "has not been added yet") {
 		t.Error("a check with its image says it has none")
 	}
@@ -58,7 +62,13 @@ func TestACheckImageHeadsItsTransaction(t *testing.T) {
 	// An accountant sees the image and cannot take it off.
 	wantRedirect(t, e.owner.post(e.org+"/people", url.Values{"email": {"accountant@example.org"}, "role": {"accountant"}}), e.org+"?done=granted")
 
-	seen := signUp(t, h, sent, "accountant@example.org").get(txs["CHECK"]).Body.String()
+	reader := signUp(t, h, sent, "accountant@example.org")
+	bare := reader.get(txs["Check 1177"]).Body.String()
+	if !strings.Contains(bare, "The people who keep the books can add it.") {
+		t.Errorf("a reader who cannot add the image is not told who can:\n%s", bare)
+	}
+
+	seen := reader.get(txs["CHECK"]).Body.String()
 	if !strings.Contains(seen, `class="check-figure"`) || strings.Contains(seen, "Take it off") {
 		t.Errorf("an accountant's view of a check:\n%s", seen)
 	}

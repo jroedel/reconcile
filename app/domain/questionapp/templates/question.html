@@ -31,7 +31,7 @@
 <div class="field">
   <label for="reply-body">{{if $v.CanMark}}{{t "What else would you like to say?"}}{{else}}{{t "Your reply"}}{{end}}</label>
   <textarea id="reply-body" name="body" rows="4" maxlength="2000" required>{{$v.Draft}}</textarea>
-  {{if eq $v.State "open"}}<p class="hint">{{t "A reply from anybody but the person who asked answers the question."}}</p>{{end}}
+  {{if and (eq $v.State "open") (not $v.CanMark)}}<p class="hint">{{t "A reply from anybody but the person who asked answers the question."}}</p>{{end}}
 </div>
 <button type="submit">{{if $v.CanMark}}{{t "Add"}}{{else}}{{t "Send reply"}}{{end}}</button>
 </form>
