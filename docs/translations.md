@@ -123,6 +123,18 @@ is allowed.
 Each batch writes one log line: who, which language, how many of each
 outcome.
 
+## Getting a key for `make translate`
+
+1. Be the site's administrator or a translator the administrator named. The
+   first administrator is made by `/sign-in/first` with the one-time setup
+   secret; after that an administrator adds another under "Administrators" on
+   `/admin`, and translators under "Translators" there.
+2. Open `/account/keys`, choose "Translating this site", name the key (such as
+   "laptop") and copy it: it is shown once. Without step 1 that choice is not
+   offered, and the page says why.
+3. Paste it as the only line of `~/.config/reconcile/api-key`, and run
+   `make translate`.
+
 ## The pages
 
 - **`/account/keys`**, linked from the account page (administrator and

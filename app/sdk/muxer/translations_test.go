@@ -147,7 +147,7 @@ func TestOnlyATranslatorHasATranslatingKey(t *testing.T) {
 	wantBody(t, stranger.get("/account"), `href="/account/keys"`)
 
 	page := stranger.get("/account/keys")
-	wantBody(t, page, `value="upload"`)
+	wantBody(t, page, `value="upload"`, "offered only to the site administrator and the translators the administrator names")
 
 	if strings.Contains(page.Body.String(), `value="translate"`) {
 		t.Error("the keys screen offers translating to somebody who does not translate")

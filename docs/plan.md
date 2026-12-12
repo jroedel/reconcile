@@ -202,7 +202,7 @@ marked **for reference**:
 
 ## How the main flows work
 
-**Sign-in (code).** Enter an email and receive a six-digit code, valid for 15 minutes with 5 tries; a cookie holds the pending sign-in. An unknown email creates the user only when the code is correct, and the page reads the same whether or not the address is known. Backup codes (10 × 16 characters) can be generated on the profile page and used instead of a code. Sessions last 90 days in an `__Host-` cookie. The one-time `/sign-in/first` with a bootstrap secret makes Jeff the site admin.
+**Sign-in (code).** Enter an email and receive a six-digit code, valid for 15 minutes with 5 tries; a cookie holds the pending sign-in. An unknown email creates the user only when the code is correct, and the page reads the same whether or not the address is known. Backup codes (10 × 16 characters) can be generated on the profile page and used instead of a code. Sessions last 90 days in an `__Host-` cookie. The one-time `/sign-in/first` with a bootstrap secret makes Jeff the site admin; any administrator then names more under "Administrators" on `/admin`, and the last one cannot be removed.
 
 **Delegation.** An owner types an email and picks a role. The app sends an invitation saying who granted what. The invitation contains **no** sign-in link; the person signs in normally, as in dropin-forms. Owners can change or revoke grants, but the last owner cannot be removed.
 

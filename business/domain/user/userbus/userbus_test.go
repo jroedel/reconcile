@@ -489,3 +489,71 @@ func disable(t *testing.T, b *userbus.Business, u userbus.User) {
 		t.Fatal(err)
 	}
 }
+
+// The bootstrap makes the first administrator and is then spent; every other
+// one is named by an administrator, and the last enabled one cannot be removed,
+// not even by two requests at once, so the site is never left with nobody.
+func TestAdministratorsAreNamedAndTheLastStays(t *testing.T) {
+	b := newBus(t)
+
+	first, _, err := b.Bootstrap(t.Context(), start, secret, secret, addr(t, "first@example.org"))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	second := signUp(t, b, "second@example.org")
+
+	if err := b.SetSiteAdmin(t.Context(), start, first.ID, false); !errors.Is(err, userbus.ErrLastAdministrator) {
+		t.Fatalf("removing the only administrator: %v", err)
+	}
+
+	if err := b.SetSiteAdmin(t.Context(), start, second.ID, true); err != nil {
+		t.Fatalf("naming a second: %v", err)
+	}
+
+	// Naming twice is not an error.
+	if err := b.SetSiteAdmin(t.Context(), start, second.ID, true); err != nil {
+		t.Errorf("naming one who already is: %v", err)
+	}
+
+	// A disabled person is not a way to keep the site administered.
+	disable(t, b, second)
+
+	if err := b.SetSiteAdmin(t.Context(), start, first.ID, false); !errors.Is(err, userbus.ErrLastAdministrator) {
+		t.Errorf("removing the only enabled administrator: %v", err)
+	}
+
+	if _, err := b.SetEnabled(t.Context(), start, second.ID, true); err != nil {
+		t.Fatal(err)
+	}
+
+	// Each removing the other at the same moment leaves exactly one.
+	var wg sync.WaitGroup
+
+	for _, id := range []types.ID{first.ID, second.ID} {
+		wg.Go(func() { _ = b.SetSiteAdmin(t.Context(), start, id, false) })
+	}
+
+	wg.Wait()
+
+	left := 0
+
+	for _, u := range []types.ID{first.ID, second.ID} {
+		got, err := b.ByID(t.Context(), u)
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		if got.SiteAdmin {
+			left++
+		}
+	}
+
+	if left != 1 {
+		t.Errorf("%d administrators after two removed each other, want 1", left)
+	}
+
+	if err := b.SetSiteAdmin(t.Context(), start, types.NewID(), true); !errors.Is(err, userbus.ErrNotFound) {
+		t.Errorf("naming nobody: %v", err)
+	}
+}

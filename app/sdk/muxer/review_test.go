@@ -171,3 +171,69 @@ func TestLookingOverTranslationsOnTheScreen(t *testing.T) {
 		t.Errorf("a stranger reviewing: %d", rec.Code)
 	}
 }
+
+// The administrator names another administrator, who then has the page; the
+// last one cannot be removed, and nobody else may name anybody.
+func TestAnAdministratorNamesAnother(t *testing.T) {
+	t.Parallel()
+
+	s := newTranslatingSite(t)
+	ana := signUp(t, s.h, s.sent, "ana@example.org")
+
+	if rec := ana.post("/admin/administrators", url.Values{"email": {"ana@example.org"}}); rec.Code != http.StatusNotFound {
+		t.Errorf("naming herself: %d", rec.Code)
+	}
+
+	wantBody(t, s.admin.post("/admin/administrators", url.Values{"email": {"nobody@example.org"}}), "Nobody who can sign in has signed up with that address")
+
+	if rec := s.admin.post("/admin/administrators", url.Values{"email": {"not an email"}}); rec.Code != http.StatusUnprocessableEntity {
+		t.Errorf("a typo: %d", rec.Code)
+	}
+
+	wantRedirect(t, s.admin.post("/admin/administrators", url.Values{"email": {"ana@example.org"}}), "/admin#administrators")
+
+	if rec := ana.get("/admin"); rec.Code != http.StatusOK {
+		t.Fatalf("her administration page: %d", rec.Code)
+	}
+
+	// Two administrators: each Remove works until one is left.
+	removals := func(page string) []string {
+		var out []string
+
+		for rest := page; ; {
+			i := strings.Index(rest, `action="/admin/administrators/`)
+			if i < 0 {
+				return out
+			}
+
+			rest = rest[i+len(`action="`):]
+			j := strings.Index(rest, `"`)
+			out, rest = append(out, rest[:j]), rest[j:]
+		}
+	}
+
+	both := removals(s.admin.get("/admin").Body.String())
+	if len(both) != 2 {
+		t.Fatalf("%d remove buttons with two administrators", len(both))
+	}
+
+	wantRedirect(t, s.admin.post(both[0], nil), "/admin#administrators")
+
+	// Whichever of the two is left is the one who can still look.
+	left := s.admin
+	if rec := left.get("/admin"); rec.Code != http.StatusOK {
+		left = ana
+	}
+
+	last := removals(left.get("/admin").Body.String())
+	if len(last) != 1 {
+		t.Fatalf("%d administrators after one was removed", len(last))
+	}
+
+	rec := left.post(last[0], nil)
+	if rec.Code != http.StatusUnprocessableEntity {
+		t.Errorf("removing the last administrator: %d", rec.Code)
+	}
+
+	wantBody(t, rec, "The site needs at least one administrator")
+}

@@ -45,6 +45,7 @@ check "the first run makes the key file and stops" bash -c '! "$0" >/dev/null 2>
 check "and the file is private" test -z "$(find "$RECONCILE_KEY_FILE" \( -perm -g=r -o -perm -o=r \) -print)"
 check "and the folder too" test -z "$(find "$(dirname "$RECONCILE_KEY_FILE")" -maxdepth 0 -perm -o=r -print)"
 check "an empty key file is refused" bash -c '! "$0" >/dev/null 2>&1' "$LAUNCH"
+check "and says which choice makes the key" bash -c '"$0" 2>&1 | grep -q "Translating this site"' "$LAUNCH"
 
 printf 'not-a-key\n' > "$RECONCILE_KEY_FILE"
 check "something that is not a key is refused" bash -c '! "$0" >/dev/null 2>&1' "$LAUNCH"
@@ -55,10 +56,13 @@ check "a key others can read is refused" bash -c '! "$0" >/dev/null 2>&1' "$LAUN
 
 chmod 600 "$RECONCILE_KEY_FILE"
 launch --model fable || true
+check "Claude is started on the work, after the person's options" said 'ARGS=--model fable Translate what is waiting'
 check "the site is https and APP_HOST" said 'URL=https://reconcile.example.invalid$'
 check "the key is the file's line, trimmed" said 'KEY=rcn_testid.testsecret$'
 check "nothing else from secrets.env reaches claude" said 'SMTP=$'
-check "claude's own options pass through" said 'ARGS=--model fable$'
+check "claude's own options pass through" said 'ARGS=--model fable '
+TRANSLATE_PROMPT= launch --model fable || true
+check "an empty TRANSLATE_PROMPT starts Claude with nothing said" said 'ARGS=--model fable$'
 
 printf '\n%d passed, %d failed\n' "$pass" "$fail"
 [ "$fail" -eq 0 ]

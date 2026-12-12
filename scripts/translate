@@ -49,7 +49,7 @@ if [ ! -e "$KEY_FILE" ]; then
 	chmod 700 "$(dirname "$KEY_FILE")"
 	(umask 077 && : > "$KEY_FILE")
 
-	die "made $KEY_FILE for your API key. Make one at $site/account/keys, paste it into that file as its only line, and run this again"
+	die "made $KEY_FILE for your API key. Make one at $site/account/keys (choose \"Translating this site\"; if it is not offered, the site's administrator adds you at $site/admin), paste it into that file as its only line, and run this again"
 fi
 
 # As ssh does with a private key: a key others can read is refused rather
@@ -61,11 +61,20 @@ fi
 key="$(grep -m1 -v '^[[:space:]]*\(#\|$\)' "$KEY_FILE" | tr -d '[:space:]' || true)"
 
 case "$key" in
-'') die "$KEY_FILE is empty. Make a key at $site/account/keys and paste it in as the file's only line" ;;
+'') die "$KEY_FILE is empty. Make a key at $site/account/keys (choose \"Translating this site\"; if it is not offered, the site's administrator adds you at $site/admin) and paste it in as the file's only line" ;;
 rcn_*) ;;
 *) die "$KEY_FILE does not hold an API key: one starts rcn_. Make one at $site/account/keys" ;;
 esac
 
 export RECONCILE_URL="$site" RECONCILE_API_KEY="$key"
 
+# Claude starts on the work rather than waiting to be told: the whole point of
+# running this is to translate what is waiting. The prompt goes last, after
+# any options the person gave. TRANSLATE_PROMPT names another, and set empty
+# it starts Claude with nothing said, for revising particular strings by hand.
+prompt="${TRANSLATE_PROMPT-Translate what is waiting, using the reconcile-api skill.}"
+
+if [ -n "$prompt" ]; then
+	exec "${CLAUDE:-claude}" "$@" "$prompt"
+fi
 exec "${CLAUDE:-claude}" "$@"
